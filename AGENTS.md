@@ -157,7 +157,7 @@ frontend/
 6. **Beats**:
    - Run librosa beat/downbeat tracking **once, when a track is uploaded**, and store the results on `tracks`.
 7. **Render** (`render/compose.py`, frames piped into FFmpeg NVENC, 1080×1920 @ 30fps):
-   - Each photo becomes a segment with zoompan Ken Burns and a blurred-background fill for non-9:16 images.
+   - Each photo becomes a segment with Ken Burns motion. Wide photos are first **face-aware cropped** (to 4:5 when there are faces, widened until every face fits; to 1:1 without faces), then placed on a blurred-background fill.
    - Each clip becomes a segment trimmed to `best_segment`.
    - Segments are cut to the **beat grid**, then concatenated and muxed with the track (fade in/out).
    - **Story**:

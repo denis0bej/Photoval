@@ -43,8 +43,47 @@ def font(size: int) -> ImageFont.FreeTypeFont:
 # ---------- composition ----------
 
 
-def compose(img_bgr: np.ndarray, out_w: int, out_h: int) -> np.ndarray:
-    """Fill a 9:16 frame: near-9:16 images are cover-cropped, others sit on a blurred, darkened copy."""
+FACE_CROP_ASPECT = 4 / 5  # landscape photos with faces are trimmed to this (but always keep every face)
+NO_FACE_CROP_ASPECT = 1.0  # gentler for scenery / stage shots
+
+
+def smart_crop_box(
+    iw: int, ih: int, face_boxes: list[list[float]] | None, target: float
+) -> tuple[int, int, int, int]:
+    """Crop window (x, y, w, h) that makes a landscape photo use more of a 9:16 frame.
+    Keeps every detected face (+10% margin), centered on the faces; never narrower than `target`."""
+    aspect = iw / ih
+    want = FACE_CROP_ASPECT if face_boxes else NO_FACE_CROP_ASPECT
+    want = max(want, target)
+    if aspect <= want:  # already narrow enough: nothing to trim
+        return 0, 0, iw, ih
+    cw = ih * want
+    cx = iw / 2
+    if face_boxes:
+        fx1 = min(b[0] for b in face_boxes) * iw
+        fx2 = max(b[2] for b in face_boxes) * iw
+        cw = max(cw, (fx2 - fx1) * 1.1)  # widen until all faces fit
+        cx = (fx1 + fx2) / 2
+    cw = min(iw, cw)
+    x = int(round(min(max(cx - cw / 2, 0), iw - cw)))
+    return x, 0, int(round(cw)), ih
+
+
+def compose(
+    img_bgr: np.ndarray,
+    out_w: int,
+    out_h: int,
+    face_boxes: list[list[float]] | None = None,
+    smart: bool = False,
+) -> np.ndarray:
+    """Fill a 9:16 frame: near-9:16 images are cover-cropped, others sit on a blurred, darkened copy.
+    smart=True (photos) first trims wide photos around their faces so they fill more of the frame."""
+    if smart:
+        x, y, w, h = smart_crop_box(img_bgr.shape[1], img_bgr.shape[0], face_boxes, out_w / out_h)
+        if (w, h) != (img_bgr.shape[1], img_bgr.shape[0]):
+            bg_src = img_bgr
+            img_bgr = img_bgr[y : y + h, x : x + w]
+            return _on_blurred(img_bgr, bg_src, out_w, out_h)
     ih, iw = img_bgr.shape[:2]
     target = out_w / out_h
     aspect = iw / ih
@@ -53,17 +92,24 @@ def compose(img_bgr: np.ndarray, out_w: int, out_h: int) -> np.ndarray:
         r = cv2.resize(img_bgr, (math.ceil(iw * s), math.ceil(ih * s)), interpolation=cv2.INTER_AREA)
         y, x = (r.shape[0] - out_h) // 2, (r.shape[1] - out_w) // 2
         return np.ascontiguousarray(r[y : y + out_h, x : x + out_w])
+    return _on_blurred(img_bgr, img_bgr, out_w, out_h)
+
+
+def _on_blurred(fg_src: np.ndarray, bg_src: np.ndarray, out_w: int, out_h: int) -> np.ndarray:
+    """fg_src contained (fit) over a blurred, darkened, cover-scaled copy of bg_src."""
+    ih, iw = bg_src.shape[:2]
     # background: cover, tiny, blurred, darkened (cheap enough for video frames)
     sb = max(out_w / iw, out_h / ih) / 8
-    small = cv2.resize(img_bgr, (max(1, int(iw * sb)), max(1, int(ih * sb))), interpolation=cv2.INTER_AREA)
+    small = cv2.resize(bg_src, (max(1, int(iw * sb)), max(1, int(ih * sb))), interpolation=cv2.INTER_AREA)
     small = cv2.GaussianBlur(small, (0, 0), 6)
     bg = cv2.resize(small, (math.ceil(iw * sb * 8), math.ceil(ih * sb * 8)), interpolation=cv2.INTER_LINEAR)
     y, x = (bg.shape[0] - out_h) // 2, (bg.shape[1] - out_w) // 2
     canvas = (bg[y : y + out_h, x : x + out_w].astype(np.float32) * 0.45).astype(np.uint8)
     # foreground: contain
-    s = min(out_w / iw, out_h / ih)
-    fw, fh = int(iw * s), int(ih * s)
-    fg = cv2.resize(img_bgr, (fw, fh), interpolation=cv2.INTER_AREA if s < 1 else cv2.INTER_CUBIC)
+    fh0, fw0 = fg_src.shape[:2]
+    s = min(out_w / fw0, out_h / fh0)
+    fw, fh = int(fw0 * s), int(fh0 * s)
+    fg = cv2.resize(fg_src, (fw, fh), interpolation=cv2.INTER_AREA if s < 1 else cv2.INTER_CUBIC)
     oy, ox = (out_h - fh) // 2, (out_w - fw) // 2
     canvas[oy : oy + fh, ox : ox + fw] = fg
     return np.ascontiguousarray(canvas)
@@ -245,8 +291,8 @@ def render(
     on_progress(1.0)
 
 
-def load_still(data_bgr: np.ndarray) -> np.ndarray:
-    return compose(data_bgr, int(W * STILL_SCALE), int(H * STILL_SCALE))
+def load_still(data_bgr: np.ndarray, face_boxes: list[list[float]] | None = None) -> np.ndarray:
+    return compose(data_bgr, int(W * STILL_SCALE), int(H * STILL_SCALE), face_boxes, smart=True)
 
 
 def pil_to_bgr(img: Image.Image) -> np.ndarray:
