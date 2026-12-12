@@ -123,10 +123,6 @@ export default function Join() {
 
   return (
     <div className="pt-safe relative mx-auto flex min-h-dvh max-w-md flex-col justify-center overflow-hidden px-6 pb-10">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 top-0 -z-10 mx-auto h-96 max-w-lg bg-[radial-gradient(circle_at_35%_20%,rgba(138,43,226,0.22),rgba(255,165,0,0.14)_48%,transparent_75%)] blur-2xl"
-      />
 
       <AnimatePresence mode="wait">
         {step === "code" && (

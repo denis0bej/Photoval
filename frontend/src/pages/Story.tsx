@@ -105,7 +105,6 @@ export default function Story() {
   return (
     <div className="mx-auto max-w-lg">
       <header className="pt-safe px-4 pb-3">
-        <div className="text-xs uppercase tracking-wider text-muted">AI edits</div>
         <h1 className="text-2xl font-black">My story</h1>
         <p className="mt-1 text-sm text-muted">Built from your uploads and photos you added from Find me.</p>
       </header>
