@@ -179,6 +179,12 @@ class TrackOut(BaseModel):
     preview_start: float | None = None  # where a 10 s preview should start (the energetic part)
 
 
+class FestivalAssetOut(BaseModel):
+    id: uuid.UUID
+    kind: Literal["sticker", "frame"]
+    url: str
+
+
 class RenderCandidatesOut(BaseModel):
     """How many ready photos/clips each filter combination would give the AI to pick from."""
 

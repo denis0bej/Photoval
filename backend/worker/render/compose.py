@@ -323,7 +323,7 @@ def _source(seg: Segment, stills: dict, videos: dict, index: int = 0):
     return _BlackSource()  # missing asset: keep timing (audio sync)
 
 
-def frames(tl: Timeline, stills: dict, videos: dict) -> Iterator[np.ndarray]:
+def frames(tl: Timeline, stills: dict, videos: dict, finish=None) -> Iterator[np.ndarray]:
     """Every output frame in order. Transitions blend the neighbouring segments in a window centered on the
     cut frame, so the total frame count (and audio sync) is exactly round(duration * FPS)."""
     segs = tl.segments
@@ -371,7 +371,7 @@ def frames(tl: Timeline, stills: dict, videos: dict) -> Iterator[np.ndarray]:
                 p = (fi - (f0[j] - h) + 0.5) / (2 * h)
                 a, b = (look(j - 1, fi), frame) if j == i else (frame, look(j, fi))
                 frame = fx.TRANSITIONS[segs[j].transition_in](a, b, p, segs[j].transition_strength, j)
-            yield frame
+            yield finish(frame, fi) if finish else frame
     finally:
         for s in sources.values():
             if isinstance(s, _VideoSource):
@@ -385,6 +385,7 @@ def render(
     track: Path,
     out: Path,
     on_progress: Callable[[float], None] = lambda p: None,
+    finish=None,  # per-frame (frame, index) -> frame, e.g. decor.Decor.finish (border + light sweeps)
 ) -> None:
     total = round(tl.duration * FPS)
     if total <= 0:
@@ -433,7 +434,7 @@ def render(
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=err)
         written = 0
         try:
-            for frame in frames(tl, stills, videos):
+            for frame in frames(tl, stills, videos, finish):
                 proc.stdin.write(frame.tobytes())
                 written += 1
                 if written % 30 == 0:
@@ -447,6 +448,30 @@ def render(
             err.seek(0)
             raise RuntimeError(f"ffmpeg encode failed: {err.read().decode(errors='replace')[-800:]}")
     on_progress(1.0)
+
+
+def still_geometry(
+    data_bgr: np.ndarray, face_boxes: list[list[float]] | None
+) -> tuple[tuple[int, int, int, int], list[tuple[float, float, float, float]]]:
+    """Where the visible photo sits inside its still (x, y, w, h) and the face rects in still pixels, so
+    stickers can be placed on the photo and away from faces (decor.py)."""
+    out_w, out_h = int(W * STILL_SCALE), int(H * STILL_SCALE)
+    ih, iw = data_bgr.shape[:2]
+    (x, y, cw, ch), cover, s, ox, oy = _layout(iw, ih, out_w, out_h, face_boxes, True)
+    if cover:
+        photo = (0, 0, out_w, out_h)
+    else:
+        photo = (ox, oy, int(cw * s), int(ch * s))
+    faces = [
+        (
+            (b[0] * iw - x) * s + ox,
+            (b[1] * ih - y) * s + oy,
+            (b[2] * iw - x) * s + ox,
+            (b[3] * ih - y) * s + oy,
+        )
+        for b in face_boxes or []
+    ]
+    return photo, faces
 
 
 def load_still(

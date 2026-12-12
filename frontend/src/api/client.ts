@@ -2,6 +2,7 @@ import type {
   FaceOut,
   FaceProbeOut,
   FaceSearchOut,
+  FestivalAssetOut,
   Festival,
   FestivalCreate,
   HideMeOut,
@@ -257,6 +258,15 @@ export const api = {
       form.append("title", title);
       return request<TrackOut>(`/admin/festivals/${festivalId}/tracks`, { method: "POST", body: form }, true);
     },
+    assets: (festivalId: string) => request<FestivalAssetOut[]>(`/admin/festivals/${festivalId}/assets`, {}, true),
+    uploadAsset: (festivalId: string, file: File, kind: "sticker" | "frame") => {
+      const form = new FormData();
+      form.append("file", file, file.name);
+      form.append("kind", kind);
+      return request<FestivalAssetOut>(`/admin/festivals/${festivalId}/assets`, { method: "POST", body: form }, true);
+    },
+    deleteAsset: (festivalId: string, assetId: string) =>
+      request<void>(`/admin/festivals/${festivalId}/assets/${assetId}`, { method: "DELETE" }, true),
     deleteTrack: (festivalId: string, trackId: string) =>
       request<void>(`/admin/festivals/${festivalId}/tracks/${trackId}`, { method: "DELETE" }, true),
     recap: (festivalId: string) =>
