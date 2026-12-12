@@ -72,6 +72,24 @@ export interface FaceMatch {
 export interface FaceSearchOut {
   faces_in_selfie: number;
   matches: FaceMatch[];
+  /** Returned only when return_profile=true so the client can store it locally on-device. */
+  face_vectors?: number[][] | null;
+}
+
+export interface FaceVectorSearchIn {
+  vectors: number[][];
+  consent: boolean;
+}
+
+export type ProbeTarget = "center" | "side_any" | "side_pos" | "side_neg";
+
+export interface FaceProbeOut {
+  ok: boolean;
+  status: "no_face" | "too_far" | "off_center" | "adjust" | "captured";
+  message: string;
+  yaw?: number | null;
+  side?: "pos" | "neg" | null;
+  vector?: number[] | null;
 }
 
 export interface HideMeOut {
