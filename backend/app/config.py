@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     # organizer account session (httpOnly)
     organizer_cookie: str = "pv_org"
 
+    # account that owns the demo festivals (scripts/seed_demo.py)
+    seed_organizer_email: str = "demo@photoval.local"
+    seed_organizer_password: str = ""  # empty = the script generates one and saves it to .env
+
 
 @lru_cache
 def get_settings() -> Settings:

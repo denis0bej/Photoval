@@ -24,6 +24,7 @@ from zoneinfo import ZoneInfo
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from sqlalchemy import select  # noqa: E402
+from sqlalchemy.orm import Session  # noqa: E402
 
 from app import storage  # noqa: E402
 from app.auth import new_token  # noqa: E402
@@ -78,47 +79,52 @@ def main() -> None:
             db.commit()
             print(f"created festival {f.name} ({f.code})")
 
-        members: dict[str, Member] = {}
+        import_folder(db, f, args.dir, rng)
 
-        def member(nick: str) -> Member:
-            if nick not in members:
-                m = db.scalar(select(Member).where(Member.festival_id == f.id, Member.nickname == nick))
-                if not m:
-                    m = Member(festival_id=f.id, nickname=nick, token_hash=new_token()[1])
-                    db.add(m)
-                    db.flush()
-                members[nick] = m
-            return members[nick]
 
-        files = sorted(p for p in args.dir.rglob("*") if p.suffix.lower() in IMAGE_EXT | VIDEO_EXT)
-        created = []
-        for p in files:
-            rel = p.relative_to(args.dir).parts
-            folder = rel[0].lower() if len(rel) > 1 else ""
-            phase = folder if folder in PHASE_DIRS else None
-            nick = rel[0] if len(rel) > 1 and not phase else "Festival Crew"
-            up = member(nick)
-            kind = "video" if p.suffix.lower() in VIDEO_EXT else "photo"
-            mid = uuid.uuid4()
-            key = f"{f.id}/{mid}/original{p.suffix.lower()}"
-            ctype = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
-            storage.put_path(key, p, ctype)
-            m = Media(
-                id=mid,
-                festival_id=f.id,
-                uploader_id=up.id,
-                kind=kind,
-                key=key,
-                content_type=ctype,
-                client_taken_at=synthetic_date(phase, f, rng) if phase else None,
-                status="pending",
-            )
-            db.add(m)
-            created.append(m)
-        db.commit()
-        for m in created:
-            enqueue_ingest(str(m.id))
-        print(f"queued {len(created)} items for {f.name} — watch the worker log")
+def import_folder(db: Session, f: Festival, folder_path: Path, rng: random.Random) -> None:
+    """Upload every photo/clip under `folder_path` into the festival and queue ingest."""
+    members: dict[str, Member] = {}
+
+    def member(nick: str) -> Member:
+        if nick not in members:
+            m = db.scalar(select(Member).where(Member.festival_id == f.id, Member.nickname == nick))
+            if not m:
+                m = Member(festival_id=f.id, nickname=nick, token_hash=new_token()[1])
+                db.add(m)
+                db.flush()
+            members[nick] = m
+        return members[nick]
+
+    files = sorted(p for p in folder_path.rglob("*") if p.suffix.lower() in IMAGE_EXT | VIDEO_EXT)
+    created = []
+    for p in files:
+        rel = p.relative_to(folder_path).parts
+        folder = rel[0].lower() if len(rel) > 1 else ""
+        phase = folder if folder in PHASE_DIRS else None
+        nick = rel[0] if len(rel) > 1 and not phase else "Festival Crew"
+        up = member(nick)
+        kind = "video" if p.suffix.lower() in VIDEO_EXT else "photo"
+        mid = uuid.uuid4()
+        key = f"{f.id}/{mid}/original{p.suffix.lower()}"
+        ctype = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
+        storage.put_path(key, p, ctype)
+        m = Media(
+            id=mid,
+            festival_id=f.id,
+            uploader_id=up.id,
+            kind=kind,
+            key=key,
+            content_type=ctype,
+            client_taken_at=synthetic_date(phase, f, rng) if phase else None,
+            status="pending",
+        )
+        db.add(m)
+        created.append(m)
+    db.commit()
+    for m in created:
+        enqueue_ingest(str(m.id))
+    print(f"queued {len(created)} items for {f.name} — watch the worker log")
 
 
 if __name__ == "__main__":

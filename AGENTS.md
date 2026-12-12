@@ -106,6 +106,7 @@ backend/
   alembic/                DB migrations
   scripts/seed.py         bulk import a folder into a festival
   scripts/assign_organizer.py  give a festival to an organizer account, reset a password
+  scripts/seed_demo.py    create the demo organizer account and its seed festivals
   scripts/face_report.py  face-match quality report (per-person matches, threshold gap, identities.jpg)
   scripts/reanalyze_tracks.py  re-run beat analysis for tracks uploaded before a beats.py change
   tests/
@@ -424,6 +425,10 @@ cloudflared tunnel --url http://localhost:8080
 python scripts/seed.py --festival DEMO --name "Demo Fest" --dir ../seed_photos
 
 # organizer page: http://localhost:8080/admin  (create an account at /organizer/signup)
+# or: the demo organizer account + its festivals in one go (DEMO gets ../seed_photos and ../seed_music;
+# the password is in .env as SEED_ORGANIZER_PASSWORD)
+python scripts/seed_demo.py
+
 # give the seeded festival to your account (prompts for a password if the account is new)
 python scripts/assign_organizer.py --festival DEMO --email you@example.com
 
