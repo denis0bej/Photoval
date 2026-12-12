@@ -123,28 +123,30 @@ TRANSITIONS = {
 TRANSITION_FRAMES = {"crossfade": 10, "flash": 6, "whip": 8, "zoom_through": 12, "glitch": 6}
 
 
-# ---------- beat effects: (frame, e, seed) -> frame ----------
+# ---------- beat effects: (frame, e, seed, dt) -> frame; dt = seconds since the beat ----------
 
 
-def zoom_pulse(f, e, seed):
+def zoom_pulse(f, e, seed, dt=0.0):
     return _scale(f, 1 + 0.07 * e)
 
 
-def exposure_pulse(f, e, seed):
+def exposure_pulse(f, e, seed, dt=0.0):
     return cv2.convertScaleAbs(f, alpha=1 + 0.35 * e, beta=18 * e)
 
 
-def shake(f, e, seed):
-    rng = np.random.default_rng(seed)
-    dx, dy = rng.uniform(-1, 1, 2) * 16 * e
+def shake(f, e, seed, dt=0.0):
+    """Camera shake that oscillates while it decays (e carries the exp decay); dt = time since the beat.
+    Two different frequencies on x and y so it doesn't move in a straight line."""
+    dx = 16 * e * math.sin(45 * dt)
+    dy = 16 * e * math.cos(38 * dt)
     return _shift(_scale(f, 1 + 0.03 * e), dx, dy)  # tiny zoom hides the moved edge
 
 
-def rgb_split(f, e, seed):
+def rgb_split(f, e, seed, dt=0.0):
     return _rgb_split(f, int(14 * e))
 
 
-def vignette_pulse(f, e, seed):
+def vignette_pulse(f, e, seed, dt=0.0):
     mask = _vignette_mask(*f.shape[:2])
     return (f.astype(np.float32) * (1 - 0.6 * e + 0.6 * e * mask)).astype(np.uint8)
 

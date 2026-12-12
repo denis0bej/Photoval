@@ -240,7 +240,7 @@ def _segment_fx(frame: np.ndarray, seg: Segment, t: float, seed: int) -> np.ndar
     for bt, kind, strength in seg.effects:
         e = fx.envelope(t - bt, strength)
         if e > 0.01:
-            frame = fx.EFFECTS[kind](frame, e, seed + int(bt * 100))
+            frame = fx.EFFECTS[kind](frame, e, seed + int(bt * 100), t - bt)
     alpha_black = 0.0
     if seg.fade_in and t < 0.35:
         alpha_black = 1 - t / 0.35
