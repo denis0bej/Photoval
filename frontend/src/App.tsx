@@ -7,6 +7,7 @@ import Admin from "./pages/Admin";
 import FindMe from "./pages/FindMe";
 import Gallery from "./pages/Gallery";
 import Join from "./pages/Join";
+import Landing from "./pages/Landing";
 import Me from "./pages/Me";
 import OrganizerAuth from "./pages/OrganizerAuth";
 import Story from "./pages/Story";
@@ -59,6 +60,7 @@ export default function App() {
       </div>
       <Routes>
         <Route path="/f/:code" element={<JoinOrHome />} />
+        <Route path="/landing" element={<Landing />} />
         <Route path="/admin" element={<Admin />} />
         <Route path="/organizer/login" element={<OrganizerAuth key="login" mode="login" />} />
         <Route path="/organizer/signup" element={<OrganizerAuth key="signup" mode="signup" />} />

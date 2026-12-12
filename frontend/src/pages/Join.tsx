@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { api, faceProfileKey, saveFaceProfile } from "../api/client";
 import { decryptFaceVault, deriveAndStoreVaultKey } from "../api/faceVault";
@@ -309,6 +309,13 @@ export default function Join() {
               >
                 Already have an account? Sign in
               </button>
+
+              <Link
+                to="/landing"
+                className="mx-auto inline-flex min-h-11 items-center text-sm text-muted underline underline-offset-4"
+              >
+                Organizing a festival?
+              </Link>
             </div>
           </motion.div>
         )}
