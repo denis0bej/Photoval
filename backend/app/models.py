@@ -132,6 +132,7 @@ class Track(Base):
     bpm: Mapped[float | None] = mapped_column(Float)
     beats: Mapped[list[float] | None] = mapped_column(JSONB)
     downbeats: Mapped[list[float] | None] = mapped_column(JSONB)
+    beat_strengths: Mapped[list[float] | None] = mapped_column(JSONB)  # 0..1 per beat (issue #21)
     status: Mapped[str] = mapped_column(String(12), default="pending")
     created_at: Mapped[datetime] = _created()
 

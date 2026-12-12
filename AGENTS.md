@@ -34,7 +34,7 @@ Hard constraints:
 | Visibility | Media is **public within the festival** by default. The uploader can mark an item **private**: hidden from the gallery, face search and recap, but still used in the uploader's own story |
 | Phases (pre/during/post) | **EXIF date only**: compare `DateTimeOriginal` (video: ffprobe `creation_time`) to the festival's start/end in the festival's timezone. If there's no EXIF, use the **upload time** |
 | Music | The festival admin uploads **licensed / royalty-free** tracks per festival. No copyrighted lineup tracks |
-| Generated outputs | Personal **Story** (~45–60s, chapters pre → during → post) · personal **Hype edit** (~15–20s, festival phase only, cut on every beat) · festival-wide **Recap** (Story preset, best photos of everyone) · **Collage** image (3×3). All **9:16, 1080×1920** |
+| Generated outputs | Personal **Story** (~45–60s, chapters pre → during → post) · personal **Hype edit** (~15–20s, festival phase only, cuts on strong beats with transitions, effects on the beats in between) · festival-wide **Recap** (Story preset, best photos of everyone) · **Collage** image (3×3). All **9:16, 1080×1920** |
 | Face privacy | **Explicit consent.** The selfie embedding is computed in memory, used for the search, then **discarded, never stored**. Only face vectors from gallery photos are stored. There's a "Hide me" opt-out |
 | Tagging | **Manual tap-to-tag**: tap a detected face box → pick a festival member's nickname. No automatic propagation |
 | Uploads | Photos (JPEG / PNG / HEIC) **and short videos (≤ 15s)** |
@@ -98,10 +98,11 @@ backend/
     tasks.py (actors) check_gpu.py ffmpeg_tools.py
     ingest/   pipeline.py images.py phase.py
     vision/   runtime.py faces.py (SCRFD+ArcFace ONNX)  clip.py (OpenCLIP ViT-L-14 + LAION aesthetic)  quality.py  scoring.py
-    render/   beats.py (librosa)  select.py  timeline.py  compose.py (frame pipe → ffmpeg)  collage.py  job.py
+    render/   beats.py (librosa)  select.py  timeline.py  compose.py (frame pipe → ffmpeg)  fx.py (transitions + beat effects)  collage.py  job.py
   alembic/                DB migrations
   scripts/seed.py         bulk import a folder into a festival
   scripts/face_report.py  face-match quality report (per-person matches, threshold gap, identities.jpg)
+  scripts/reanalyze_tracks.py  re-run beat analysis for tracks uploaded before a beats.py change
   tests/
 frontend/
   src/
@@ -120,7 +121,7 @@ frontend/
 | `media` | id, festival_id, uploader_id, kind (`photo`\|`video`), key, content_type, thumb_key, large_key, proxy_key, client_taken_at, w, h, duration, taken_at, taken_at_source (`exif`\|`upload`), phase (`pre`\|`during`\|`post`), is_private, status (`pending`\|`processing`\|`ready`\|`failed`), scores jsonb, score float, clip_emb vector(768), best_segment jsonb (videos) |
 | `faces` | id, media_id, frame_ts (videos), bbox jsonb, det_score, emb vector(512), search_blocked bool, tagged_member_id (nullable) **plus an HNSW index on `emb` with cosine ops** |
 | `appearances` | member_id, media_id, source (`search`\|`tag`). This stores "photos of me" as **plain links, not biometrics** |
-| `tracks` | id, festival_id, title, key, bpm, beats jsonb, downbeats jsonb |
+| `tracks` | id, festival_id, title, key, bpm, beats jsonb, downbeats jsonb, beat_strengths jsonb (0..1 per beat) |
 | `renders` | id, festival_id, member_id (nullable for recap), kind (`story`\|`hype`\|`recap`\|`collage`), status, progress, output_key, params jsonb, error |
 
 ---
@@ -156,17 +157,20 @@ frontend/
    - Take the top-N per phase, sorted chronologically.
 6. **Beats**:
    - Run librosa beat/downbeat tracking **once, when a track is uploaded**, and store the results on `tracks`.
+   - Each beat also gets a **strength** (0..1: onset peak near the beat + loudness), so drops and big hits score high. Tracks uploaded before this have none; run `python scripts/reanalyze_tracks.py`, otherwise the renderer falls back to "downbeats are strong".
 7. **Render** (`render/compose.py`, frames piped into FFmpeg NVENC, 1080×1920 @ 30fps):
    - Each photo becomes a segment with Ken Burns motion. Wide photos are first **face-aware cropped** (to 4:5 when there are faces, widened until every face fits; to 1:1 without faces), then placed on a blurred-background fill.
    - Each clip becomes a segment trimmed to `best_segment`.
-   - Segments are cut to the **beat grid**, then concatenated and muxed with the track (fade in/out).
+   - Segments are cut to the **beat grid**, then muxed with the track (fade in/out).
+   - **Beat hierarchy** (issue #21, `render/fx.py`): cuts only fall on **strong beats** (beat 1 or 3 of the bar) and carry a **transition centered on the beat** (whip-pan, zoom-through, flash, glitch, crossfade), so its visual hit lands exactly on the beat and the frame count is unchanged. The **weak beats** inside a photo get short **effects** (zoom pulse, exposure pulse, shake, RGB split, vignette) whose intensity follows the beat strength. The biggest energy jump in the used part of the track is the **drop** and gets a full-strength zoom-through.
+   - Ken Burns moves **towards the faces** (push in / pull back from the size-weighted face center); without faces it alternates push-in, pan and pull-back.
+   - Tracks are picked among those long enough for the video (else the longest).
    - **Story**:
-     - Chapter title cards ("Before" / "The Festival" / "After") using `drawtext`.
-     - Cut every 2–4 beats (hard cuts on the beat, fades around chapter cards).
+     - Chapter title cards ("Before" / "The Festival" / "After").
+     - Each photo gets 2 or 4 beats (the best-scoring photos get the 4-beat holds) to hit ~50s. Gentle transitions (whip / zoom-through on downbeats, crossfades otherwise), light effects only on strong inner beats.
    - **Hype**:
      - Festival phase only.
-     - Hard cut on **every** beat.
-     - Punch-zoom + white flash on downbeats.
+     - A cut every 2 beats: downbeat cuts rotate flash / whip / glitch / zoom-through, beat-3 cuts are hard cuts with a punch-zoom; every beat in between gets an effect.
    - **Collage**: Pillow 3×3 grid of the top 9 with festival branding (1080×1920 PNG).
    - Progress is written to `renders.progress`, and the frontend polls it.
 
@@ -309,7 +313,7 @@ gh pr merge <number> --merge --delete-branch
 - **After any merge, everyone syncs:**
   ```powershell
   git checkout main; git pull
-  cd backend; alembic upgrade head      # if migrations changed
+  cd backend; alembic upgrade head      # if migrations changed (then e.g. scripts/reanalyze_tracks.py if the PR says so)
   pip install -e ".[dev]"               # if backend deps changed
   cd ../frontend; npm install           # if frontend deps changed
   ```
