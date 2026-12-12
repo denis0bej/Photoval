@@ -272,6 +272,9 @@ Shared files (`AGENTS.md`, `backend/app/schemas.py`, `frontend/src/api/types.ts`
 
 ## 10. Workflow rules (for agents and humans)
 
+### Tasks
+- Work is tracked in **GitHub issues** with labels `owner:A-backend`, `owner:B-ai`, `owner:C-frontend`, `demo` and `pitch`. `ready-now` means no blockers. Assign yourself before starting, and reference the issue in your PR (`Closes #N`).
+
 ### Git
 - `main` must always run. Work on **feature branches**: `feat/<area>-<thing>` (e.g. `feat/worker-faces`, `feat/fe-gallery`), `fix/<thing>`, `docs/<thing>`.
 - **Small PRs** into `main`, merged fast. Rebase on `main` often, since three people are pushing for 24h.
