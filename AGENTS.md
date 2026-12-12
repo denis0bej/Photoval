@@ -30,7 +30,7 @@ Hard constraints:
 |---|---|
 | Stack | React + Vite + TypeScript + Tailwind (PWA) · FastAPI (Python 3.12) · Python worker (Dramatiq on Redis) · PostgreSQL 16 + pgvector · **SeaweedFS** (S3-compatible; MinIO images are no longer published) · FFmpeg |
 | Hardware | Windows laptop with an NVIDIA GPU (RTX 4050, 6 GB). **Hybrid setup**: Postgres / Redis / SeaweedFS / Caddy run in Docker; the API and the GPU worker run **natively** in a Python venv |
-| Auth | **No accounts.** Festival code or QR → pick a nickname → anonymous device token (stored in `localStorage`, sent as `Authorization: Bearer`, mirrored in an httpOnly `pv_token` cookie so `<img>`/`<video>` requests are authenticated) |
+| Auth | **No accounts.** Strictly 6-character uppercase alphanumeric festival code (or QR) → pick a nickname → tear the festival ticket pass (logo + nickname; drag or click/tap, 1s delay) → anonymous device token (stored in `localStorage`, sent as `Authorization: Bearer`, mirrored in an httpOnly `pv_token` cookie so `<img>`/`<video>` requests are authenticated) |
 | Visibility | Media is **public within the festival** by default. The uploader can mark an item **private**: hidden from the gallery, face search and recap, but still used in the uploader's own story |
 | Phases (pre/during/post) | **EXIF date only**: compare `DateTimeOriginal` (video: ffprobe `creation_time`) to the festival's start/end in the festival's timezone. If there's no EXIF, use the **upload time** |
 | Music | The festival admin uploads **licensed / royalty-free** tracks per festival. No copyrighted lineup tracks |
@@ -211,10 +211,12 @@ Auth: member token in `Authorization: Bearer <token>`. Admin endpoints need the 
 | `POST /faces/{id}/tag` `{member_id}` · `DELETE /faces/{id}/tag` | Tag / untag. A tag also creates an `appearances` row |
 | `POST /renders` `{kind}` · `GET /renders/{id}` · `GET /renders/{id}/file` · `GET /me/renders` | Generate a story / hype / collage, then poll status. `/me/renders` also includes finished festival recaps |
 | `DELETE /appearances/{media_id}` | Remove from "photos of me" |
-| `POST /admin/festivals` | Create a festival |
+| `POST /admin/festivals` | Create a festival (multipart: required logo photo, optional 6-char `[A-Z0-9]{6}` code, auto-generated if blank) |
+| `POST /admin/festivals/{id}/logo` | Replace a festival's logo image |
 | `POST /admin/festivals/{id}/tracks` | Upload a music track (beats are computed on upload) |
 | `POST /admin/festivals/{id}/recap` | Trigger the festival recap |
 | `GET /admin/festivals` · `GET /admin/festivals/{id}/stats` · `GET /admin/renders/{id}/file` | List / stats / recap file |
+| `GET /festivals/{code}/logo` | Public festival logo image used on the tear-ticket pass |
 | `GET /festivals/{code}/qr.png` | Join QR code (public, encodes `https://<host>/f/<code>`) |
 
 **Contract rule:** request/response models live in `backend/app/schemas.py` (pydantic) and are mirrored in `frontend/src/api/types.ts`. If you change one, change the other in the same PR.
@@ -228,11 +230,13 @@ Design rules:
 - Big tap targets (≥ 44px).
 - Works one-handed.
 - Dark theme by default (festival at night).
+- Visual system: Obsidian `#09090b` / Graphite `#141417`–`#1e1e23` dark palette with `#8a2be2` → `#ffa500` gradient accent, SF Pro Display font, WebGL2 `Aurora` background, WebGL `WarpText` festival titles, and unified glass `PillNav` bottom dock with centered `+` Upload button.
 - Loading, empty and error states on every screen.
 
-1. **Join**: open via the QR deep link `/f/{code}` or enter the code → nickname → done.
+1. **Join**: enter the 6-character code in React Bits `CodeSlots` (no submit button; auto-redirects on valid code, red error slots + warning below on invalid code) or open via QR `/f/{code}` → pick a nickname → tear the React Bits `TearTicket` pass showing the festival logo and chosen nickname on the stub (works identically via drag or click/tap; waits 1s after tear before entering).
 2. **Gallery**:
-   - Masonry grid with phase tabs **Before / During / After** and infinite scroll.
+   - Rounded frosted header (`rounded-b-[32px]`) with `WarpText` festival title and full-width spring-animated **All / Before / During / After** phase tabs.
+   - Masonry grid with infinite scroll.
    - Video tiles autoplay muted.
 3. **Upload** (floating + button):
    - Native multi-select from the camera roll (uses a fallback when `crypto.randomUUID()` is unavailable so LAN HTTP phone testing works too).
@@ -252,7 +256,7 @@ Design rules:
    - Buttons: **Story / Hype edit / Collage**.
    - Live progress (poll every 2s) → player → share via the Web Share API (file) or download.
 7. **Me**: "Photos of me" / "My uploads" tabs, leave the festival on this device.
-8. **Admin** `/admin`: create a festival, show its QR, upload tracks, trigger and view the recap, see stats.
+8. **Admin** `/admin`: create a festival (requires uploading a festival logo photo; custom codes must be 6-char `[A-Z0-9]{6}` or left blank to auto-generate), replace festival logo, show its QR, upload tracks, trigger and view the recap, see stats.
 
 ---
 
@@ -293,6 +297,7 @@ Shared files (`AGENTS.md`, `backend/app/schemas.py`, `frontend/src/api/types.ts`
 - Work is tracked in **GitHub issues** with labels `owner:A-backend`, `owner:B-ai`, `owner:C-frontend`, `demo` and `pitch`. `ready-now` means no blockers. Assign yourself before starting, and reference the issue in your PR (`Closes #N`).
 
 ### Git
+- **Document every change in `AGENTS.md`** in the same PR (decisions, API endpoints, frontend screens/flows, and constraints).
 - **Nobody pushes directly to `main`**, humans and agents alike. All work lands through a pull request (flow below). Never force-push `main`.
 - `main` must always run. Branch names: `feat/<area>-<thing>` (e.g. `feat/worker-faces`, `feat/fe-gallery`), `fix/<thing>`, `docs/<thing>`, `chore/<thing>`. One issue per branch.
 - **Small PRs**, merged fast. Rebase on `main` often, since three people are pushing for 24h.
