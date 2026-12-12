@@ -162,12 +162,12 @@ export default function Upload() {
           onClick={() => setPrivate(!isPrivate)}
           className="mt-4 flex w-full items-center gap-3 rounded-2xl border border-line bg-ink-2 p-4 text-left"
         >
-          <IconLock className={isPrivate ? "text-pink" : "text-muted"} />
+          <IconLock className={isPrivate ? "text-accent" : "text-muted"} />
           <div className="flex-1">
             <div className="font-semibold">Keep private</div>
             <div className="text-xs text-muted">Only in your own story — hidden from the gallery and face search</div>
           </div>
-          <span className={`h-7 w-12 rounded-full p-1 transition ${isPrivate ? "bg-pink" : "bg-line"}`}>
+          <span className={`h-7 w-12 rounded-full p-1 transition ${isPrivate ? "bg-festival" : "bg-line"}`}>
             <span className={`block size-5 rounded-full bg-white transition ${isPrivate ? "translate-x-5" : ""}`} />
           </span>
         </button>

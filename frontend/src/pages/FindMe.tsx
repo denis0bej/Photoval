@@ -184,7 +184,7 @@ export default function FindMe() {
               <div className="font-semibold">
                 {matches.length} photo{matches.length === 1 ? "" : "s"} found
               </div>
-              <button className="text-sm text-pink" disabled={busy} onClick={() => start("search")}>
+              <button className="text-sm text-accent" disabled={busy} onClick={() => start("search")}>
                 Scan again
               </button>
             </div>
@@ -272,7 +272,7 @@ export default function FindMe() {
           )}
         </ul>
         <label className="mt-5 flex items-start gap-3 rounded-2xl border border-line bg-ink-3 p-4">
-          <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 size-5 accent-pink" />
+          <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 size-5 accent-accent" />
           <span className="text-sm">I agree to my face being scanned for this {mode === "search" ? "search" : "opt-out"}.</span>
         </label>
         <Button className="mb-4 mt-4 w-full" disabled={!consent} onClick={openCamera}>

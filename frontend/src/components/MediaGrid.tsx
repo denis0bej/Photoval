@@ -35,7 +35,7 @@ export function MediaTile({
       {onToggle && (
         <span
           className={`absolute bottom-2 right-2 flex size-7 items-center justify-center rounded-full border-2 ${
-            selected ? "border-white bg-pink" : "border-white/80 bg-black/30"
+            selected ? "border-white bg-festival text-white" : "border-white/80 bg-black/30"
           }`}
         >
           {selected && <IconCheck width={16} height={16} strokeWidth={3} />}

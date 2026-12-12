@@ -37,7 +37,7 @@ function TagSheet({ face, onClose, onDone }: { face: FaceOut | null; onClose: ()
         value={q}
         onChange={(e) => setQ(e.target.value)}
         placeholder="Search nicknames"
-        className="mb-3 h-12 w-full rounded-xl border border-line bg-ink-3 px-4 outline-none focus:border-pink"
+        className="mb-3 h-12 w-full rounded-xl border border-line bg-ink-3 px-4 outline-none focus:border-accent"
       />
       <div className="flex flex-col gap-1 pb-4">
         {face?.tagged_member && (
@@ -149,7 +149,7 @@ export default function Viewer() {
                 <button
                   key={f.id}
                   onClick={() => setTagging(f)}
-                  className="absolute rounded-full border-2 border-white/80 shadow-[0_0_0_2px_rgba(0,0,0,.35)] active:border-pink"
+                  className="absolute rounded-full border-2 border-white/80 shadow-[0_0_0_2px_rgba(0,0,0,.35)] active:border-accent"
                   style={{ left: `${x1 * 100}%`, top: `${y1 * 100}%`, width: `${(x2 - x1) * 100}%`, height: `${(y2 - y1) * 100}%` }}
                   aria-label={f.tagged_member ? f.tagged_member.nickname : "Tag this person"}
                 >
@@ -177,7 +177,7 @@ export default function Viewer() {
             </a>
             {m.is_mine && (
               <>
-                <button onClick={togglePrivate} className={`flex size-12 items-center justify-center rounded-2xl border border-line ${m.is_private ? "bg-pink/30 text-pink" : "bg-ink-3"}`} aria-label="Toggle private">
+                <button onClick={togglePrivate} className={`flex size-12 items-center justify-center rounded-2xl border border-line ${m.is_private ? "bg-accent/25 text-accent" : "bg-ink-3"}`} aria-label="Toggle private">
                   <IconLock />
                 </button>
                 <button onClick={remove} className="flex size-12 items-center justify-center rounded-2xl border border-red-500/30 bg-red-500/10 text-red-300" aria-label="Delete">

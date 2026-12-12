@@ -125,7 +125,7 @@ export default function Join() {
     <div className="pt-safe relative mx-auto flex min-h-dvh max-w-md flex-col justify-center overflow-hidden px-6 pb-10">
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 top-0 -z-10 mx-auto h-96 max-w-lg bg-[radial-gradient(circle_at_50%_20%,rgba(255,64,160,0.22),rgba(124,58,237,0.14)_45%,transparent_75%)] blur-2xl"
+        className="pointer-events-none fixed inset-x-0 top-0 -z-10 mx-auto h-96 max-w-lg bg-[radial-gradient(circle_at_35%_20%,rgba(138,43,226,0.22),rgba(255,165,0,0.14)_48%,transparent_75%)] blur-2xl"
       />
 
       <AnimatePresence mode="wait">
@@ -159,7 +159,7 @@ export default function Join() {
                   }}
                   placeholder="e.g. DEMO"
                   autoCapitalize="characters"
-                  className="h-14 rounded-2xl border border-line bg-ink-2 px-4 text-lg font-semibold tracking-widest outline-none focus:border-pink"
+                  className="h-14 rounded-2xl border border-line bg-ink-2 px-4 text-lg font-semibold tracking-widest outline-none focus:border-accent"
                 />
               </label>
               <ErrorNote error={lookupError} />
@@ -188,7 +188,7 @@ export default function Join() {
             ) : (
               <>
                 <div className="mb-3 w-full">
-                  <div className="text-xs font-semibold uppercase tracking-[0.25em] text-pink">Festival Pass</div>
+                  <div className="text-festival text-xs font-semibold uppercase tracking-[0.25em]">Festival Pass</div>
                   <WarpText
                     text={festival.name}
                     warpStrength={0.08}
@@ -236,8 +236,8 @@ export default function Join() {
                     tiltReach={260}
                     parallax={6}
                     perspective={1000}
-                    background="#1d1430"
-                    stubBackground="#261a3f"
+                    background="#141417"
+                    stubBackground="#1e1e23"
                     color="#f5f5f5"
                     border={true}
                     borderWidth={1}
@@ -248,7 +248,7 @@ export default function Join() {
                       <div className="flex h-full flex-col justify-between px-6 pt-7 pb-6 text-left">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[17px] font-semibold tracking-tight">Admit one</span>
-                          <span className="rounded-full bg-pink/20 px-2.5 py-0.5 text-[11px] font-semibold text-pink">
+                          <span className="bg-festival rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-white">
                             TEAR HERE
                           </span>
                         </div>
@@ -308,7 +308,7 @@ export default function Join() {
                   className="size-12 rounded-xl object-cover ring-1 ring-white/15"
                 />
                 <div className="text-left">
-                  <div className="text-xs font-semibold uppercase tracking-widest text-pink">Pass verified</div>
+                  <div className="text-festival text-xs font-semibold uppercase tracking-widest">Pass verified</div>
                   {dateRange && <div className="text-xs text-muted">{dateRange}</div>}
                 </div>
               </div>
@@ -347,7 +347,7 @@ export default function Join() {
                   placeholder="What should friends call you?"
                   maxLength={40}
                   autoFocus
-                  className="h-14 rounded-2xl border border-line bg-ink-2 px-4 text-lg outline-none focus:border-pink"
+                  className="h-14 rounded-2xl border border-line bg-ink-2 px-4 text-lg outline-none focus:border-accent"
                 />
               </label>
               <ErrorNote error={error} />

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { LayoutGroup, motion } from "motion/react";
 import { api } from "../api/client";
 import type { MediaOut, Phase } from "../api/types";
 import { MediaGrid } from "../components/MediaGrid";
@@ -86,19 +87,34 @@ export default function Gallery() {
             lineHeight={0.9}
           />
         )}
-        <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto">
-          {TABS.map((t) => (
-            <button
-              key={t.key}
-              onClick={() => setTab(t.key)}
-              className={`h-9 shrink-0 rounded-full px-4 text-sm font-semibold ${
-                tab === t.key ? "bg-white text-ink" : "bg-ink-3 text-muted"
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+        <LayoutGroup id="gallery-phase-tabs">
+          <div role="tablist" aria-label="Festival phases" className="mt-3 flex w-full items-center gap-2">
+            {TABS.map((t) => {
+              const active = tab === t.key;
+              return (
+                <motion.button
+                  key={t.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  layout
+                  transition={{ type: "spring", stiffness: 420, damping: 28, mass: 0.7 }}
+                  onClick={() => setTab(t.key)}
+                  style={{ flexGrow: active ? 1.8 : 1 }}
+                  className={`relative flex basis-0 items-center justify-center rounded-full px-3 text-sm font-semibold whitespace-nowrap transition-colors ${
+                    active
+                      ? "h-11 bg-festival text-white shadow-[0_6px_22px_-6px_rgba(138,43,226,0.55),0_4px_14px_-6px_rgba(255,165,0,0.35)]"
+                      : "h-9 bg-ink-3 text-muted hover:text-white"
+                  }`}
+                >
+                  <motion.span layout="position" animate={{ scale: active ? 1.06 : 1 }} transition={{ type: "spring", stiffness: 420, damping: 26 }}>
+                    {t.label}
+                  </motion.span>
+                </motion.button>
+              );
+            })}
+          </div>
+        </LayoutGroup>
       </header>
       <div className="px-2 pt-1">
         <ErrorNote error={error} />

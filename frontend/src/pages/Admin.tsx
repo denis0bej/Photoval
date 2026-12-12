@@ -6,7 +6,7 @@ import { Button, ErrorNote, Spinner } from "../components/Ui";
 import WarpText from "../components/WarpText";
 import { usePoll } from "../hooks/usePoll";
 
-const input = "h-12 w-full rounded-xl border border-line bg-ink-3 px-4 outline-none focus:border-pink";
+const input = "h-12 w-full rounded-xl border border-line bg-ink-3 px-4 outline-none focus:border-accent";
 
 function CreateFestival({ onCreated }: { onCreated: (f: Festival) => void }) {
   const [name, setName] = useState("");
@@ -72,9 +72,9 @@ function CreateFestival({ onCreated }: { onCreated: (f: Festival) => void }) {
       <h2 className="text-lg font-bold">New festival</h2>
       <div className="flex flex-col gap-1.5">
         <span className="text-xs font-medium text-muted">
-          Festival logo photo <span className="text-pink">*</span>
+          Festival logo photo <span className="text-accent">*</span>
         </span>
-        <label className="group flex cursor-pointer flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl border border-dashed border-line bg-ink-3 p-4 text-center transition hover:border-pink">
+        <label className="group flex cursor-pointer flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl border border-dashed border-line bg-ink-3 p-4 text-center transition hover:border-accent">
           {logoPreview ? (
             <div className="flex w-full items-center gap-3 text-left">
               <img src={logoPreview} alt="Festival logo preview" className="size-16 rounded-xl object-cover ring-1 ring-white/15" />
@@ -85,7 +85,7 @@ function CreateFestival({ onCreated }: { onCreated: (f: Festival) => void }) {
             </div>
           ) : (
             <>
-              <div className="flex size-12 items-center justify-center rounded-2xl bg-ink-2 text-xl text-pink">+</div>
+              <div className="flex size-12 items-center justify-center rounded-2xl bg-ink-2 text-xl text-accent">+</div>
               <div className="text-sm font-semibold text-white">Upload festival logo</div>
               <div className="text-xs text-muted">Required · Shown on the attendee tear-ticket login animation</div>
             </>
