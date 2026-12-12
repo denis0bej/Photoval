@@ -202,7 +202,7 @@ print_links() {
   printf "${GREEN}============================================================${RESET}\n"
   printf "\n${BOLD}Local (this machine):${RESET}\n"
   printf "  App (Gallery / Home) : ${CYAN}http://localhost:8080${RESET}\n"
-  printf "  Admin / Organizer    : ${CYAN}http://localhost:8080/admin${RESET}  (key: ADMIN_KEY in .env)\n"
+  printf "  Admin / Organizer    : ${CYAN}http://localhost:8080/admin${RESET}  (organizer login)\n"
   printf "  Find me (Face search): ${CYAN}http://localhost:8080/find${RESET}\n"
   printf "  Upload               : ${CYAN}http://localhost:8080/upload${RESET}\n"
   printf "  My Story / Renders   : ${CYAN}http://localhost:8080/story${RESET}\n"

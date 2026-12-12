@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app import storage
-from app.routers import admin, festivals, media, renders, search, tags, wrapped
+from app.routers import admin, festivals, media, organizers, renders, search, tags, wrapped
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -36,6 +36,7 @@ for r in (
     tags.router,
     renders.router,
     wrapped.router,
+    organizers.router,
     admin.router,
 ):
     app.include_router(r, prefix="/api")

@@ -13,6 +13,23 @@ export interface Festival {
   logo_url: string | null;
 }
 
+export interface Organizer {
+  id: string;
+  name: string;
+  email: string;
+}
+
+export interface OrganizerSignupIn {
+  name: string;
+  email: string;
+  password: string;
+}
+
+export interface OrganizerLoginIn {
+  email: string;
+  password: string;
+}
+
 export interface Member {
   id: string;
   nickname: string;

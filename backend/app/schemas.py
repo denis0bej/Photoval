@@ -20,6 +20,23 @@ class FestivalOut(BaseModel):
     logo_url: str | None = None
 
 
+class OrganizerSignupIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    email: str = Field(max_length=254, pattern=r"^\s*[^@\s]+@[^@\s]+\.[^@\s]+\s*$")
+    password: str = Field(min_length=8, max_length=128)
+
+
+class OrganizerLoginIn(BaseModel):
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=128)
+
+
+class OrganizerOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    email: str
+
+
 class MemberOut(BaseModel):
     id: uuid.UUID
     nickname: str

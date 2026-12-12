@@ -93,7 +93,7 @@ try {
     Write-Host "============================================================" -ForegroundColor Green
     Write-Host "`nLocal (this machine):"
     Write-Host "  App (Gallery / Home) : http://localhost:8080" -ForegroundColor Cyan
-    Write-Host "  Admin / Organizer    : http://localhost:8080/admin  (key: ADMIN_KEY in .env)" -ForegroundColor Cyan
+    Write-Host "  Admin / Organizer    : http://localhost:8080/admin  (organizer login)" -ForegroundColor Cyan
     Write-Host "  Find me (Face search): http://localhost:8080/find" -ForegroundColor Cyan
     Write-Host "  Upload               : http://localhost:8080/upload" -ForegroundColor Cyan
     Write-Host "  My Story / Renders   : http://localhost:8080/story" -ForegroundColor Cyan

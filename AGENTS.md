@@ -31,6 +31,7 @@ Hard constraints:
 | Stack | React + Vite + TypeScript + Tailwind (PWA) · FastAPI (Python 3.12) · Python worker (Dramatiq on Redis) · PostgreSQL 16 + pgvector · **SeaweedFS** (S3-compatible; MinIO images are no longer published) · FFmpeg |
 | Hardware | Windows laptop with an NVIDIA GPU (RTX 4050, 6 GB). **Hybrid setup**: Postgres / Redis / SeaweedFS / Caddy run in Docker; the API and the GPU worker run **natively** in a Python venv |
 | Auth | **Unique username + password** (`users` table, salted `scrypt`, case-insensitive unique username) + multi-device bearer tokens (`device_sessions`, mirrored in httpOnly `pv_token` cookie). Enter 6-char festival code or scan QR (in-app camera scanner) → Create account (unique username + password → tear ticket pass) or Sign in (resumes photos, favorites, Wrapped, festivals & client-side AES-GCM encrypted `face_vault` across devices) |
+| Organizer accounts | Organizers **sign up with email + password** (hashed with stdlib scrypt; 30-day server-side session in an httpOnly `pv_org` cookie, `SameSite=Strict`). A festival can be changed **only by the account that owns it**; there is no shared admin key. No email verification or self-service password reset (no email service): `scripts/assign_organizer.py` resets passwords and gives ownerless festivals (seeded or older ones) to an account |
 | Visibility | Media is **public within the festival** by default. The uploader can mark an item **private**: hidden from the gallery, face search and recap, but still used in the uploader's own story |
 | Phases (pre/during/post) | **EXIF date only**: compare `DateTimeOriginal` (video: ffprobe `creation_time`) to the festival's start/end in the festival's timezone. If there's no EXIF, use the **upload time** |
 | Music | The festival admin uploads **licensed / royalty-free** tracks per festival. No copyrighted lineup tracks. When creating a video the **user picks one of them** (with a 10 s preview) or **Auto** (a track long enough for the video) |
@@ -96,7 +97,7 @@ backend/
   pyproject.toml
   app/                    FastAPI app
     main.py config.py db.py models.py schemas.py storage.py auth.py access.py queue.py streaming.py
-    routers/  festivals.py media.py search.py tags.py renders.py admin.py
+    routers/  festivals.py media.py search.py tags.py renders.py organizers.py admin.py
   worker/                 Dramatiq worker (GPU)
     tasks.py (actors) check_gpu.py ffmpeg_tools.py
     ingest/   pipeline.py images.py phase.py
@@ -104,12 +105,13 @@ backend/
     render/   beats.py (librosa)  select.py  timeline.py  compose.py (frame pipe → ffmpeg)  fx.py (transitions + beat effects)  titles.py (animated title cards)  decor.py (festival stickers, border, light sweeps)  collage.py  job.py
   alembic/                DB migrations
   scripts/seed.py         bulk import a folder into a festival
+  scripts/assign_organizer.py  give a festival to an organizer account, reset a password
   scripts/face_report.py  face-match quality report (per-person matches, threshold gap, identities.jpg)
   scripts/reanalyze_tracks.py  re-run beat analysis for tracks uploaded before a beats.py change
   tests/
 frontend/
   src/
-    pages/ (Join Gallery Upload Viewer FindMe Story Me Admin)  components/  api/ (client.ts + types.ts)  hooks/
+    pages/ (Join Gallery Upload Viewer FindMe Story Me OrganizerAuth Admin)  components/  api/ (client.ts + types.ts)  hooks/
   vite.config.ts          (vite-plugin-pwa)
 ```
 
@@ -119,7 +121,9 @@ frontend/
 
 | Table | Columns |
 |---|---|
-| `festivals` | id, name, code (short, unique), start_at, end_at, timezone, cover_key |
+| `festivals` | id, name, code (short, unique), start_at, end_at, timezone, cover_key, organizer_id (nullable = no owner yet) |
+| `organizers` | id, name, email (unique, lowercase), password_hash, created_at |
+| `organizer_sessions` | token_hash, organizer_id, expires_at |
 | `users` | id, username, username_lower (unique), password_hash (scrypt), face_vault (client-side AES-GCM encrypted face signature backup; unreadable by server), created_at |
 | `members` | id, festival_id, user_id (nullable FK → users), nickname, token_hash, discoverable, created_at |
 | `device_sessions` | id, member_id, token_hash (unique), created_at (multi-device tokens) |
@@ -198,7 +202,7 @@ The face threshold was validated on the 152-item seed set (397 faces): true matc
 
 ## 7. API (FastAPI, prefix `/api`)
 
-Auth: member token in `Authorization: Bearer <token>`. Admin endpoints need the `X-Admin-Key` header (value from `.env`).
+Auth: member token in `Authorization: Bearer <token>`. Admin endpoints need a logged-in organizer (`pv_org` cookie) and only act on that organizer's festivals; anyone else's answers 404.
 
 | Method & path | Purpose |
 |---|---|
@@ -228,6 +232,7 @@ Auth: member token in `Authorization: Bearer <token>`. Admin endpoints need the 
 | `GET/POST /admin/festivals/{id}/assets` (`file`, `kind`=sticker\|frame) · `DELETE /admin/festivals/{id}/assets/{asset_id}` · `GET /festivals/{code}/assets/{id}` | Organizer stickers (RGBA PNG, ≤600 px) and one full-screen border frame (transparent centre required) for the videos; served publicly like the logo |
 | `GET /tracks` · `GET /tracks/{id}/audio` | The festival's tracks for the picker (with `preview_start`) and their audio (Range support) |
 | `DELETE /appearances/{media_id}` | Remove from "photos of me" |
+| `POST /organizers/signup` `{name, email, password}` · `POST /organizers/login` `{email, password}` · `POST /organizers/logout` · `GET /organizers/me` | Organizer account and session cookie. Password ≥ 8 chars; 5 failed logins for an email → 429 for 5 minutes |
 | `POST /admin/festivals` | Create a festival (multipart: required logo photo, optional 6-char `[A-Z0-9]{6}` code, auto-generated if blank) |
 | `POST /admin/festivals/{id}/logo` | Replace a festival's logo image |
 | `POST /admin/festivals/{id}/tracks` | Upload a music track (beats are computed on upload) |
@@ -272,7 +277,7 @@ Design rules:
    - Buttons: **Story / Hype edit / Collage** → a sheet: photo filters (with live counts) and the music (Auto or a festival track with a ▶ 10 s preview) → **Preview photos** (✕ to remove, long-press + drag to reorder; each edit re-fits the beat and updates the length) → Create.
    - Live progress (poll every 2s) → player → share via the Web Share API (file) or download.
 7. **Me**: "Photos of me" / "Favorites" / "My uploads" tabs, quick **Wrapped** button, **Allow face search** toggle, leave the festival on this device.
-8. **Admin** `/admin`: create a festival (requires uploading a festival logo photo; custom codes must be 6-char `[A-Z0-9]{6}` or left blank to auto-generate), replace festival logo, show its QR, upload tracks, upload video stickers / a border frame, manage **Schedule & events (Wrapped)** (plus 1-tap sample schedule), trigger and view the recap, see stats.
+8. **Admin** `/admin` (organizer login at `/organizer/login`, signup at `/organizer/signup`): shows only your festivals; create a festival (requires uploading a festival logo photo; custom codes must be 6-char `[A-Z0-9]{6}` or left blank to auto-generate), replace festival logo, show its QR, upload tracks, upload video stickers / a border frame, manage **Schedule & events (Wrapped)** (plus 1-tap sample schedule), trigger and view the recap, see stats.
 
 ---
 
@@ -418,7 +423,9 @@ cloudflared tunnel --url http://localhost:8080
 # seed demo data (subfolders pre/ during/ post/ give EXIF-less photos a synthetic date)
 python scripts/seed.py --festival DEMO --name "Demo Fest" --dir ../seed_photos
 
-# organizer page: http://localhost:8080/admin  (admin key = ADMIN_KEY in .env)
+# organizer page: http://localhost:8080/admin  (create an account at /organizer/signup)
+# give the seeded festival to your account (prompts for a password if the account is new)
+python scripts/assign_organizer.py --festival DEMO --email you@example.com
 
 # tests
 pytest backend/tests
@@ -465,5 +472,5 @@ Tick these as features land on `main`.
 4. Tap a face → tag a teammate.
 5. **Generate Story** → watch progress → play the beat-synced vertical video → share to Instagram.
 6. **Hype edit** + **Collage** for quick social posts.
-7. Organizer view → **Festival recap** on the big screen.
+7. Organizer view (log in as the organizer) → **Festival recap** on the big screen.
 8. Closing slide: free, open-source models, privacy by design (selfies never stored), and the scaling story.

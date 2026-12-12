@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import { api, getAdminKey, setAdminKey } from "../api/client";
-import type { Festival, FestivalAssetOut, FestivalEventOut, StatsOut } from "../api/types";
+import { Link, useNavigate } from "react-router-dom";
+import { api, ApiError } from "../api/client";
+import type { Festival, FestivalAssetOut, FestivalEventOut, Organizer, StatsOut } from "../api/types";
 import { Button, ErrorNote, Spinner } from "../components/Ui";
 import WarpText from "../components/WarpText";
 import { usePoll } from "../hooks/usePoll";
@@ -121,20 +121,6 @@ function CreateFestival({ onCreated }: { onCreated: (f: Festival) => void }) {
       </Button>
     </form>
   );
-}
-
-function RecapPlayer({ renderId }: { renderId: string }) {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    let obj: string | null = null;
-    fetch(`/api/admin/renders/${renderId}/file`, { headers: { "X-Admin-Key": getAdminKey() } })
-      .then((r) => r.blob())
-      .then((b) => setUrl((obj = URL.createObjectURL(b))));
-    return () => {
-      if (obj) URL.revokeObjectURL(obj);
-    };
-  }, [renderId]);
-  return url ? <video src={url} controls playsInline className="aspect-[9/16] w-full rounded-2xl bg-black" /> : <Spinner />;
 }
 
 /** Organizer stickers + border for the videos (mixed into the built-in festival set). */
@@ -517,7 +503,13 @@ function FestivalPanel({ f, onUpdated }: { f: Festival; onUpdated: (updated: Fes
         {latestRecap && (
           <div className="mt-4">
             {latestRecap.status === "done" ? (
-              <RecapPlayer renderId={latestRecap.id} />
+              <video
+                // the organizer cookie authenticates the request
+                src={`/api/admin/renders/${latestRecap.id}/file`}
+                controls
+                playsInline
+                className="aspect-[9/16] w-full rounded-2xl bg-black"
+              />
             ) : latestRecap.status === "failed" ? (
               <ErrorNote error={latestRecap.error} />
             ) : (
@@ -533,25 +525,35 @@ function FestivalPanel({ f, onUpdated }: { f: Festival; onUpdated: (updated: Fes
 }
 
 export default function Admin() {
-  const [key, setKey] = useState(getAdminKey());
+  const nav = useNavigate();
+  const [organizer, setOrganizer] = useState<Organizer | null>(null);
   const [festivals, setFestivals] = useState<Festival[] | null>(null);
   const [selected, setSelected] = useState<Festival | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setError(null);
-    api.admin
-      .festivals()
-      .then((fs) => {
+    Promise.all([api.organizer.me(), api.admin.festivals()])
+      .then(([me, fs]) => {
+        setOrganizer(me);
         setFestivals(fs);
         setSelected((cur) => cur ?? fs[0] ?? null);
       })
       .catch((e) => {
-        setFestivals(null);
-        setError(e.message);
+        if (e instanceof ApiError && e.status === 401) nav("/organizer/login", { replace: true });
+        else setError(e.message);
       });
-  }, []);
+  }, [nav]);
   useEffect(load, [load]);
+
+  async function logout() {
+    try {
+      await api.organizer.logout();
+      nav("/organizer/login", { replace: true });
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
 
   return (
     <div className="pt-safe mx-auto max-w-lg px-4 pb-16">
@@ -561,21 +563,35 @@ export default function Admin() {
           <span className="text-festival">Photoval</span> organizer
         </span>
       </h1>
+      {organizer && (
+        <div className="mb-4 flex items-center justify-between gap-3 text-sm text-muted">
+          <span className="truncate">{organizer.name}</span>
+          <button onClick={logout} className="min-h-11 shrink-0 px-2 font-semibold text-white">
+            Log out
+          </button>
+        </div>
+      )}
       {festivals === null ? (
-        <div className="flex flex-col gap-3">
-          <input className={input} type="password" placeholder="Admin key" value={key} onChange={(e) => setKey(e.target.value)} />
-          <Button
-            onClick={() => {
-              setAdminKey(key);
-              load();
-            }}
-          >
-            Unlock
-          </Button>
-          <ErrorNote error={error} />
+        <div className="flex flex-col items-center gap-3 py-10">
+          {error ? (
+            <>
+              <ErrorNote error={error} />
+              <Button variant="ghost" onClick={load}>
+                Try again
+              </Button>
+            </>
+          ) : (
+            <Spinner />
+          )}
         </div>
       ) : (
         <div className="flex flex-col gap-4">
+          <ErrorNote error={error} />
+          {festivals.length === 0 && (
+            <p className="text-sm text-muted">
+              No festivals yet. Create your first one to get its join code and QR.
+            </p>
+          )}
           <div className="no-scrollbar flex gap-2 overflow-x-auto">
             {festivals.map((f) => (
               <button

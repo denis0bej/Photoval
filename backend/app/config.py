@@ -17,8 +17,6 @@ class Settings(BaseSettings):
     s3_secret_key: str = "photoval-secret"
     s3_bucket: str = "photoval"
 
-    admin_key: str = "change-me"
-
     device: str = "cuda"  # cuda | cpu — torch (CLIP)
     # onnxruntime (face models). cpu by default: onnxruntime-gpu 1.32 needs CUDA 13 DLLs while torch
     # ships CUDA 12; faces on CPU take ~50-100 ms/photo, plenty for the demo.
@@ -36,6 +34,8 @@ class Settings(BaseSettings):
 
     # cookie that mirrors the bearer token so <img>/<video> requests are authenticated
     token_cookie: str = "pv_token"
+    # organizer account session (httpOnly)
+    organizer_cookie: str = "pv_org"
 
 
 @lru_cache
