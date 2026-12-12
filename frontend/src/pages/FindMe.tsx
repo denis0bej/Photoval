@@ -3,17 +3,19 @@ import { useNavigate } from "react-router-dom";
 import {
   api,
   clearFaceProfile,
+  faceProfileKey,
   loadFaceProfile,
   saveFaceProfile,
   type LocalFaceProfile,
 } from "../api/client";
+import { encryptFaceVault } from "../api/faceVault";
 import type { FaceMatch, ProbeTarget } from "../api/types";
 import { IconCheck, IconFace, IconX } from "../components/Icons";
 import { MediaTile } from "../components/MediaGrid";
 import { Button, Empty, ErrorNote, Sheet, Spinner } from "../components/Ui";
 import { useSession } from "../hooks/useSession";
 
-type Mode = "search" | "hide";
+type Mode = "search" | "hide" | "unhide";
 type ProbeVisualStatus = "starting" | "no_face" | "too_far" | "off_center" | "adjust" | "captured" | "verified";
 
 const STEPS = [
@@ -48,15 +50,17 @@ async function requestFrontCamera(): Promise<MediaStream> {
 
 export default function FindMe() {
   const nav = useNavigate();
-  const { session } = useSession();
+  const { session, setSession } = useSession();
   const memberId = session?.member.id ?? "";
+  const profileKey = faceProfileKey(session?.member);
+  const discoverable = session?.member.discoverable ?? true;
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const scanActiveRef = useRef(false);
 
   const [profile, setProfile] = useState<LocalFaceProfile | null>(() =>
-    memberId ? loadFaceProfile(memberId) : null,
+    profileKey ? loadFaceProfile(profileKey, memberId) : null,
   );
   const [consentOpen, setConsentOpen] = useState(false);
   const [consent, setConsent] = useState(false);
@@ -174,20 +178,21 @@ export default function FindMe() {
     async function runLiveLoop() {
       const vectors: number[][] = [];
       let firstSide: "pos" | "neg" | null = null;
-      const totalSteps = mode === "hide" ? 1 : 3;
+      const isVisibilityStep = mode === "hide" || mode === "unhide";
+      const totalSteps = isVisibilityStep ? 1 : 3;
       let consecutiveErrors = 0;
 
       for (let idx = 0; idx < totalSteps; idx++) {
         if (cancelled || !scanActiveRef.current) return;
         setStepIdx(idx);
         setProbeStatus("adjust");
-        setGuidance(mode === "hide" ? "Look straight at the camera" : STEPS[idx].title);
+        setGuidance(isVisibilityStep ? "Look straight at the camera" : STEPS[idx].title);
 
         const target: ProbeTarget =
           idx === 0 ? "center" : idx === 1 ? "side_any" : firstSide === "pos" ? "side_neg" : "side_pos";
 
         while (!cancelled && scanActiveRef.current) {
-          const frame = await grabFrame(mode === "hide" ? 720 : 440);
+          const frame = await grabFrame(isVisibilityStep ? 720 : 440);
           if (cancelled || !scanActiveRef.current) return;
           if (!frame) {
             await sleep(200);
@@ -203,7 +208,8 @@ export default function FindMe() {
             setGuidance(res.message);
 
             if (res.ok) {
-              if (mode === "hide") {
+              if (isVisibilityStep) {
+                const nextDiscoverable = mode === "unhide";
                 setCapturedSteps(1);
                 setProbeStatus("verified");
                 setGuidance("Face verified");
@@ -212,16 +218,25 @@ export default function FindMe() {
                 if (cancelled) return;
                 stopScanner();
                 setBusy(true);
-                setBusyLabel("Hiding your face from search…");
+                setBusyLabel(
+                  nextDiscoverable ? "Restoring your face to search…" : "Hiding your face from search…",
+                );
                 try {
-                  const hideRes = await api.hideMe(frame);
-                  if (memberId) {
-                    clearFaceProfile(memberId);
-                    setProfile(null);
-                    setMatches(null);
+                  const visRes = await api.setFaceDiscoverable(
+                    nextDiscoverable,
+                    res.vector ? [res.vector] : undefined,
+                  );
+                  if (session) {
+                    setSession({
+                      ...session,
+                      member: { ...session.member, discoverable: visRes.discoverable },
+                    });
                   }
+                  if (!visRes.discoverable) setMatches(null);
                   setNotice(
-                    `Done — ${hideRes.hidden_faces} matching face${hideRes.hidden_faces === 1 ? "" : "s"} hidden from face search.`,
+                    visRes.discoverable
+                      ? `Face search enabled — ${visRes.updated_faces} face${visRes.updated_faces === 1 ? "" : "s"} can be found again.`
+                      : `Hidden — ${visRes.updated_faces} matching face${visRes.updated_faces === 1 ? "" : "s"} excluded from face search.`,
                   );
                 } catch (err) {
                   setError((err as Error).message);
@@ -262,10 +277,14 @@ export default function FindMe() {
       if (cancelled || !scanActiveRef.current) return;
 
       stopScanner();
-      if (memberId) {
-        saveFaceProfile(memberId, vectors);
-        const saved = loadFaceProfile(memberId);
+      if (profileKey) {
+        saveFaceProfile(profileKey, vectors);
+        const saved = loadFaceProfile(profileKey, memberId);
         setProfile(saved);
+        // Back up client-side encrypted ciphertext so signing in on another device restores the scan.
+        void encryptFaceVault(vectors).then((vault) => {
+          if (vault) return api.saveFaceVault(vault).catch(() => {});
+        });
         if (saved) await refreshFromProfile(saved);
       } else {
         await refreshFromProfile({ vectors, savedAt: new Date().toISOString() });
@@ -276,7 +295,7 @@ export default function FindMe() {
     return () => {
       cancelled = true;
     };
-  }, [scannerOpen, cameraReady, cameraError, mode, grabFrame, memberId, refreshFromProfile, stopScanner]);
+  }, [scannerOpen, cameraReady, cameraError, mode, grabFrame, memberId, profileKey, refreshFromProfile, stopScanner, session, setSession]);
 
   function start(m: Mode) {
     setMode(m);
@@ -338,12 +357,46 @@ export default function FindMe() {
   }
 
   function forgetFace() {
-    if (memberId) clearFaceProfile(memberId);
+    if (profileKey) clearFaceProfile(profileKey, memberId);
+    void api.saveFaceVault(null).catch(() => {});
     setProfile(null);
     setMatches(null);
     setAlreadySavedCount(0);
     setSelected(new Set());
-    setNotice("Face signature removed from this phone.");
+    setNotice("Face signature removed.");
+  }
+
+  async function toggleDiscoverable() {
+    const next = !discoverable;
+    setError(null);
+    setNotice(null);
+    if (profile && profile.vectors.length > 0) {
+      setBusy(true);
+      setBusyLabel(next ? "Restoring your face to search…" : "Hiding your face from search…");
+      try {
+        const res = await api.setFaceDiscoverable(next, profile.vectors);
+        if (session) {
+          setSession({ ...session, member: { ...session.member, discoverable: res.discoverable } });
+        }
+        if (!res.discoverable) {
+          setMatches(null);
+          setNotice(
+            `Hidden — ${res.updated_faces} matching face${res.updated_faces === 1 ? "" : "s"} excluded from face search.`,
+          );
+        } else {
+          setNotice(
+            `Face search enabled — ${res.updated_faces} face${res.updated_faces === 1 ? "" : "s"} can be found again.`,
+          );
+          await refreshFromProfile(profile);
+        }
+      } catch (err) {
+        setError((err as Error).message);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    start(next ? "unhide" : "hide");
   }
 
   const toggle = (id: string) =>
@@ -364,17 +417,38 @@ export default function FindMe() {
   return (
     <div className="mx-auto max-w-lg">
       <header className="pt-safe px-4 pb-3">
-        <div className="text-xs uppercase tracking-wider text-muted">Face search</div>
         <h1 className="text-2xl font-black">Find me</h1>
       </header>
 
       <div className="px-4">
+        <div className="mb-4 flex items-center gap-3 rounded-2xl border border-line bg-ink-2 p-4">
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-semibold">Allow face search</div>
+            <div className="text-xs text-muted">{discoverable ? "Visible in search" : "Hidden from search"}</div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={discoverable}
+            aria-label="Allow face search"
+            disabled={busy}
+            onClick={() => void toggleDiscoverable()}
+            className={`h-7 w-12 shrink-0 rounded-full p-1 transition disabled:opacity-50 ${
+              discoverable ? "bg-festival" : "bg-line"
+            }`}
+          >
+            <span
+              className={`block size-5 rounded-full bg-white transition ${discoverable ? "translate-x-5" : ""}`}
+            />
+          </button>
+        </div>
+
         {profile && (
           <div className="mb-4 rounded-2xl border border-line bg-ink-2 p-4">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="text-sm font-semibold">Face scan</div>
-                <div className="text-xs text-muted">Saved locally on this phone</div>
+                <div className="text-xs text-muted">Saved on device</div>
               </div>
               <Button
                 className="min-h-10 shrink-0 px-4 text-sm"
@@ -390,9 +464,6 @@ export default function FindMe() {
               </button>
               <button className="text-muted underline" disabled={busy} onClick={forgetFace}>
                 Forget my face
-              </button>
-              <button className="ml-auto text-muted underline" disabled={busy} onClick={() => start("hide")}>
-                Hide me
               </button>
             </div>
           </div>
@@ -411,9 +482,9 @@ export default function FindMe() {
                 <IconFace width={40} height={40} />
               </div>
               <div>
-                <div className="text-xl font-bold">Live face scan — once per phone</div>
-                <p className="mt-2 text-sm text-muted">
-                  Look straight, left, and right in the live camera. Your face signature stays only on this phone — just tap Refresh anytime to find new photos.
+                <div className="text-xl font-bold">Scan your face once</div>
+                <p className="mt-1.5 text-sm text-muted">
+                  Stays only on your phone — refresh anytime for new photos.
                 </p>
               </div>
               <Button className="w-full" onClick={() => start("search")} loading={busy && mode === "search"}>
@@ -477,12 +548,6 @@ export default function FindMe() {
           <ErrorNote error={error} />
           {notice && <div className="rounded-xl border border-line bg-ink-2 px-4 py-3 text-sm">{notice}</div>}
         </div>
-
-        {!profile && matches === null && (
-          <button className="mx-auto mt-8 block text-sm text-muted underline" onClick={() => start("hide")}>
-            Don't want to be found? Hide me from face search
-          </button>
-        )}
       </div>
 
       {matches && matches.length > 0 && (
@@ -501,7 +566,11 @@ export default function FindMe() {
           <div className="pt-safe flex items-center justify-between px-4 pb-3">
             <div>
               <div className="text-base font-bold">
-                {mode === "search" ? "Live face verification" : "Verify face to hide"}
+                {mode === "search"
+                  ? "Live face verification"
+                  : mode === "hide"
+                    ? "Verify face to hide"
+                    : "Verify face to allow search"}
               </div>
               <div className="text-xs text-muted">
                 {mode === "search"
@@ -658,7 +727,13 @@ export default function FindMe() {
       )}
 
       <Sheet open={consentOpen} onClose={() => setConsentOpen(false)}>
-        <h2 className="text-lg font-bold">{mode === "search" ? "Before we scan" : "Hide me from face search"}</h2>
+        <h2 className="text-lg font-bold">
+          {mode === "search"
+            ? "Before we scan"
+            : mode === "hide"
+              ? "Hide me from face search"
+              : "Allow face search again"}
+        </h2>
         <ul className="mt-3 flex flex-col gap-2 text-sm text-muted">
           <li>• Live camera frames are checked in memory on the server and discarded immediately — never stored.</li>
           {mode === "search" ? (
@@ -667,13 +742,20 @@ export default function FindMe() {
               <li>• Tap "Forget my face" (or leave the festival) anytime to delete it from this device.</li>
               <li>• Private photos of others are never searched or shown.</li>
             </>
+          ) : mode === "hide" ? (
+            <>
+              <li>• Every matching face in this festival will be excluded from everyone's face search.</li>
+              <li>• Newly uploaded photos matching your hidden gallery faces are blocked automatically too.</li>
+            </>
           ) : (
-            <li>• Every matching face in this festival will be excluded from everyone's face search.</li>
+            <li>• Your matching faces in this festival will become searchable again in Find me.</li>
           )}
         </ul>
         <label className="mt-5 flex items-start gap-3 rounded-2xl border border-line bg-ink-3 p-4">
           <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 size-5 accent-accent" />
-          <span className="text-sm">I agree to my face being scanned for this {mode === "search" ? "search" : "opt-out"}.</span>
+          <span className="text-sm">
+            I agree to my face being scanned for this {mode === "search" ? "search" : "visibility change"}.
+          </span>
         </label>
         <Button className="mb-4 mt-4 w-full" disabled={!consent} onClick={() => void openLiveScanner()}>
           Start live camera

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageOps
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 from app import storage
 from app.config import get_settings
@@ -195,6 +195,34 @@ def _ingest_video(m: Media, f: Festival, src: Path, tmp: Path) -> list[Face]:
     return _faces_rows(m, results)
 
 
+def _apply_blocked_faces(db, festival_id: uuid.UUID, faces: list[Face]) -> None:
+    """Propagate face-search opt-out to newly uploaded media without storing any selfie on the server:
+    if a newly detected gallery face closely matches an already search_blocked gallery face
+    in the same festival, mark it search_blocked=True as well."""
+    if not faces:
+        return
+    has_blocked = db.scalar(
+        select(Face.id)
+        .join(Media, Media.id == Face.media_id)
+        .where(Media.festival_id == festival_id, Face.search_blocked.is_(True))
+        .limit(1)
+    )
+    if not has_blocked:
+        return
+    threshold = get_settings().face_match_threshold + 0.05
+    for face in faces:
+        dist = Face.emb.cosine_distance(face.emb)
+        best_sim = db.scalar(
+            select((1 - dist).label("sim"))
+            .join(Media, Media.id == Face.media_id)
+            .where(Media.festival_id == festival_id, Face.search_blocked.is_(True))
+            .order_by(dist)
+            .limit(1)
+        )
+        if best_sim is not None and float(best_sim) >= threshold:
+            face.search_blocked = True
+
+
 def ingest(media_id: str) -> None:
     with SessionLocal() as db:
         m = db.get(Media, uuid.UUID(media_id))
@@ -213,6 +241,7 @@ def ingest(media_id: str) -> None:
                     src = storage.download(m.key, tmp / ("src" + Path(m.key).suffix))
                     faces = _ingest_video(m, f, src, tmp)
             db.execute(delete(Face).where(Face.media_id == m.id))
+            _apply_blocked_faces(db, m.festival_id, faces)
             db.add_all(faces)
             m.status = "ready"
             db.commit()

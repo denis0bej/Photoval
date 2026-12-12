@@ -1,7 +1,7 @@
 import re
 import secrets
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import PurePath
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
@@ -12,7 +12,7 @@ from app import schemas, storage
 from app.access import render_out
 from app.auth import require_admin
 from app.db import get_db
-from app.models import Face, Festival, FestivalAsset, Media, Member, Render, Track
+from app.models import Face, Festival, FestivalAsset, FestivalEvent, Media, Member, Render, Track
 from app.queue import enqueue_render, enqueue_track
 from app.routers.festivals import festival_out
 from app.streaming import stream_object
@@ -168,6 +168,71 @@ def delete_asset(festival_id: uuid.UUID, asset_id: uuid.UUID, db: Session = Depe
     a = db.get(FestivalAsset, asset_id)
     if a and a.festival_id == festival_id:
         db.delete(a)
+        db.commit()
+
+
+def event_out(ev: FestivalEvent) -> schemas.FestivalEventOut:
+    return schemas.FestivalEventOut(
+        id=ev.id, title=ev.title, stage=ev.stage, start_at=ev.start_at, end_at=ev.end_at
+    )
+
+
+@router.get("/festivals/{festival_id}/events", response_model=list[schemas.FestivalEventOut])
+def list_events(festival_id: uuid.UUID, db: Session = Depends(get_db)):
+    f = _festival(db, festival_id)
+    rows = db.scalars(
+        select(FestivalEvent)
+        .where(FestivalEvent.festival_id == f.id)
+        .order_by(FestivalEvent.start_at, FestivalEvent.created_at)
+    )
+    return [event_out(ev) for ev in rows]
+
+
+@router.post("/festivals/{festival_id}/events", response_model=schemas.FestivalEventOut)
+def create_event(festival_id: uuid.UUID, body: schemas.FestivalEventIn, db: Session = Depends(get_db)):
+    f = _festival(db, festival_id)
+    if body.end_at <= body.start_at:
+        raise HTTPException(422, "end_at must be after start_at")
+    ev = FestivalEvent(
+        festival_id=f.id,
+        title=body.title.strip(),
+        stage=(body.stage or "").strip() or None,
+        start_at=body.start_at,
+        end_at=body.end_at,
+    )
+    db.add(ev)
+    db.commit()
+    return event_out(ev)
+
+
+@router.post("/festivals/{festival_id}/events/sample", response_model=list[schemas.FestivalEventOut])
+def seed_sample_events(festival_id: uuid.UUID, db: Session = Depends(get_db)):
+    """Populate 4 starter schedule events evenly spanning the festival dates for quick testing/demo."""
+    f = _festival(db, festival_id)
+    total = (f.end_at - f.start_at).total_seconds()
+    step = timedelta(seconds=max(total / 4, 3600))
+    templates = [
+        ("Gates Open & Warm-Up", "Main Entrance"),
+        ("Sunset Groove Set", "Sunset Deck"),
+        ("Mainstage Headliner", "Mainstage"),
+        ("After-Hours Rave", "Forest Stage"),
+    ]
+    created: list[FestivalEvent] = []
+    for idx, (title, stage) in enumerate(templates):
+        s = f.start_at + step * idx
+        e = f.end_at if idx == len(templates) - 1 else f.start_at + step * (idx + 1)
+        ev = FestivalEvent(festival_id=f.id, title=title, stage=stage, start_at=s, end_at=e)
+        db.add(ev)
+        created.append(ev)
+    db.commit()
+    return [event_out(ev) for ev in created]
+
+
+@router.delete("/festivals/{festival_id}/events/{event_id}", status_code=204)
+def delete_event(festival_id: uuid.UUID, event_id: uuid.UUID, db: Session = Depends(get_db)):
+    ev = db.get(FestivalEvent, event_id)
+    if ev and ev.festival_id == festival_id:
+        db.delete(ev)
         db.commit()
 
 

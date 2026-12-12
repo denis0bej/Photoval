@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, getAdminKey, setAdminKey } from "../api/client";
-import type { Festival, FestivalAssetOut, StatsOut } from "../api/types";
+import type { Festival, FestivalAssetOut, FestivalEventOut, StatsOut } from "../api/types";
 import { Button, ErrorNote, Spinner } from "../components/Ui";
 import WarpText from "../components/WarpText";
 import { usePoll } from "../hooks/usePoll";
@@ -213,6 +213,160 @@ function VideoDecor({ festivalId }: { festivalId: string }) {
   );
 }
 
+function toLocalInput(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function FestivalSchedule({ f }: { f: Festival }) {
+  const [events, setEvents] = useState<FestivalEventOut[]>([]);
+  const [title, setTitle] = useState("");
+  const [stage, setStage] = useState("");
+  const [start, setStart] = useState(() => toLocalInput(f.start_at));
+  const [end, setEnd] = useState(() => toLocalInput(f.end_at));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    api.admin
+      .events(f.id)
+      .then(setEvents)
+      .catch((e) => setError(e.message));
+  }, [f.id]);
+  useEffect(load, [load]);
+
+  async function addEvent(e: React.FormEvent) {
+    e.preventDefault();
+    if (!title.trim() || !start || !end) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.admin.createEvent(f.id, {
+        title: title.trim(),
+        stage: stage.trim() || null,
+        start_at: new Date(start).toISOString(),
+        end_at: new Date(end).toISOString(),
+      });
+      setTitle("");
+      setStage("");
+      load();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function seedSample() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.admin.seedSampleEvents(f.id);
+      load();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="rounded-3xl border border-line bg-ink-2 p-4">
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <h3 className="font-bold">Schedule &amp; events (Wrapped)</h3>
+        {events.length === 0 && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={seedSample}
+            className="rounded-full bg-ink-3 px-3 py-1 text-xs font-semibold text-accent disabled:opacity-50"
+          >
+            + Sample schedule
+          </button>
+        )}
+      </div>
+      <p className="mb-3 text-xs text-muted">
+        Define lineup sets or moments so attendees&apos; Festival Wrapped shows what they were doing during each event.
+      </p>
+
+      {events.length > 0 && (
+        <div className="mb-3 flex flex-col divide-y divide-line rounded-2xl border border-line bg-ink-3/50 px-3">
+          {events.map((ev) => (
+            <div key={ev.id} className="flex items-center justify-between gap-2 py-2.5 text-sm">
+              <div className="min-w-0">
+                <div className="truncate font-semibold">
+                  {ev.title}
+                  {ev.stage && <span className="ml-1.5 text-xs font-normal text-accent">· {ev.stage}</span>}
+                </div>
+                <div className="text-xs text-muted">
+                  {new Date(ev.start_at).toLocaleString([], { dateStyle: "short", timeStyle: "short" })} →{" "}
+                  {new Date(ev.end_at).toLocaleString([], { timeStyle: "short" })}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => api.admin.deleteEvent(f.id, ev.id).then(load)}
+                className="flex size-8 shrink-0 items-center justify-center rounded-full bg-ink-3 text-xs text-red-300"
+                aria-label={`Remove ${ev.title}`}
+              >
+                ✕
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <form onSubmit={addEvent} className="flex flex-col gap-2">
+        <div className="grid grid-cols-2 gap-2">
+          <input
+            className={input}
+            placeholder="Event (e.g. Mainstage Headliner)"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            required
+          />
+          <input
+            className={input}
+            placeholder="Stage (optional)"
+            value={stage}
+            onChange={(e) => setStage(e.target.value)}
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="text-[11px] text-muted">
+            Starts
+            <input
+              type="datetime-local"
+              className={`${input} mt-1 px-2 text-xs`}
+              value={start}
+              onChange={(e) => setStart(e.target.value)}
+              required
+            />
+          </label>
+          <label className="text-[11px] text-muted">
+            Ends
+            <input
+              type="datetime-local"
+              className={`${input} mt-1 px-2 text-xs`}
+              value={end}
+              onChange={(e) => setEnd(e.target.value)}
+              required
+            />
+          </label>
+        </div>
+        <Button type="submit" disabled={busy || !title.trim()}>
+          {busy ? <Spinner /> : "+ Add event"}
+        </Button>
+      </form>
+      <div className="mt-2">
+        <ErrorNote error={error} />
+      </div>
+    </div>
+  );
+}
+
 function FestivalPanel({ f, onUpdated }: { f: Festival; onUpdated: (updated: Festival) => void }) {
   const [stats, setStats] = useState<StatsOut | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -352,6 +506,8 @@ function FestivalPanel({ f, onUpdated }: { f: Festival; onUpdated: (updated: Fes
       </div>
 
       <VideoDecor festivalId={f.id} />
+
+      <FestivalSchedule f={f} />
 
       <div className="rounded-3xl border border-line bg-ink-2 p-4">
         <h3 className="mb-3 font-bold">Festival recap</h3>

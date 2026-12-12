@@ -50,7 +50,12 @@ def get_own_media(db: Session, media_id: uuid.UUID, member: Member) -> Media:
 
 
 def member_out(m: Member) -> schemas.MemberOut:
-    return schemas.MemberOut(id=m.id, nickname=m.nickname)
+    return schemas.MemberOut(
+        id=m.id,
+        nickname=m.nickname,
+        discoverable=bool(getattr(m, "discoverable", True)),
+        user_id=getattr(m, "user_id", None),
+    )
 
 
 def favorited_ids(db: Session, member: Member, media_ids: list[uuid.UUID]) -> set[uuid.UUID]:

@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { api } from "../api/client";
-import type { Festival } from "../api/types";
+import { api, faceProfileKey, saveFaceProfile } from "../api/client";
+import { decryptFaceVault, deriveAndStoreVaultKey } from "../api/faceVault";
+import type { Festival, JoinOut } from "../api/types";
 import CodeSlots, { type CodeSlotsStatus } from "../components/CodeSlots";
+import { IconQr } from "../components/Icons";
+import { QrScannerModal } from "../components/QrScannerModal";
 import TearTicket from "../components/TearTicket";
 import WarpText from "../components/WarpText";
 import { Button, ErrorNote, Spinner } from "../components/Ui";
@@ -35,16 +38,20 @@ export default function Join() {
   const [lookupError, setLookupError] = useState<string | null>(null);
 
   // Flow steps:
-  // 1. "code"   -> only when arriving at "/" without a festival code in the URL
-  // 2. "login"  -> pick a nickname for this festival
-  // 3. "ticket" -> React Bits TearTicket animation showing the festival's logo & chosen nickname
-  const [step, setStep] = useState<"code" | "ticket" | "login">(codeParam ? "login" : "code");
+  // "code"   -> enter 6-char festival code or scan QR (or switch to direct "signin")
+  // "signin" -> direct sign-in on another device without re-entering a festival code
+  // "login"  -> create unique username + password, or sign in to this festival
+  // "ticket" -> React Bits TearTicket animation on new account signup
+  const [step, setStep] = useState<"code" | "signin" | "login" | "ticket">(codeParam ? "login" : "code");
+  const [authMode, setAuthMode] = useState<"signup" | "login">("signup");
   const [ticketKey, setTicketKey] = useState(0);
   const [tornDone, setTornDone] = useState(false);
 
   const [nickname, setNickname] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
   const tearTimerRef = useRef<number | null>(null);
   const redirectTimerRef = useRef<number | null>(null);
   const validateReqRef = useRef(0);
@@ -75,11 +82,25 @@ export default function Join() {
       .catch((err) => {
         setFestival(null);
         setCodeStatus("error");
-        setLookupError((err as Error).message || "Invalid festival code. Please check the code and try again.");
+        setLookupError((err as Error).message || "Invalid festival code.");
         setStep("code");
       })
       .finally(() => setLoadingFestival(false));
   }, [codeParam]);
+
+  const finishAuth = useCallback(
+    async (session: JoinOut, username: string, pwd: string) => {
+      await deriveAndStoreVaultKey(username, pwd);
+      if (session.face_vault) {
+        const vectors = await decryptFaceVault(session.face_vault);
+        const key = faceProfileKey(session.member);
+        if (vectors && key) saveFaceProfile(key, vectors);
+      }
+      setSession(session);
+      nav("/", { replace: true });
+    },
+    [nav, setSession],
+  );
 
   const verifyCode = useCallback(async (rawCode: string) => {
     const normalized = rawCode.trim().toUpperCase();
@@ -107,7 +128,7 @@ export default function Join() {
       setFestival(null);
       setCodeStatus("error");
       const msg = (err as Error).message?.trim();
-      setLookupError(msg || "Invalid festival code. Please check the code and try again.");
+      setLookupError(msg || "Invalid festival code.");
     } finally {
       if (reqId === validateReqRef.current) {
         setLoadingFestival(false);
@@ -117,7 +138,6 @@ export default function Join() {
 
   function handleCodeChange(next: string) {
     setCode(next);
-    // CodeSlots internally drains and emits "" after an error animation; keep the red state until new input arrives.
     if (next.length > 0 && codeStatus === "error") {
       setCodeStatus("idle");
       setLookupError(null);
@@ -128,10 +148,48 @@ export default function Join() {
     void verifyCode(fullCode);
   }
 
-  function submitNickname(e: React.FormEvent) {
+  function handleQrScanned(scannedCode: string) {
+    setQrOpen(false);
+    setCode(scannedCode);
+    setCodeStatus("idle");
+    setLookupError(null);
+    void verifyCode(scannedCode);
+  }
+
+  async function submitDirectSignIn(e: React.FormEvent) {
     e.preventDefault();
-    if (!nickname.trim()) return;
+    if (!nickname.trim() || !password) return;
     setError(null);
+    setBusy(true);
+    try {
+      const session = await api.login(nickname.trim(), password);
+      await finishAuth(session, nickname.trim(), password);
+    } catch (err) {
+      setError((err as Error).message || "Wrong username or password");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitFestivalAuth(e: React.FormEvent) {
+    e.preventDefault();
+    if (!nickname.trim() || password.length < 4) {
+      setError("Password must be at least 4 characters.");
+      return;
+    }
+    setError(null);
+    if (authMode === "login") {
+      setBusy(true);
+      try {
+        const session = await api.join(code.trim(), nickname.trim(), password, "login");
+        await finishAuth(session, nickname.trim(), password);
+      } catch (err) {
+        setError((err as Error).message || "Wrong username or password");
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     setTornDone(false);
     setTicketKey((k) => k + 1);
     setStep("ticket");
@@ -147,13 +205,17 @@ export default function Join() {
         if (tearTimerRef.current) window.clearTimeout(tearTimerRef.current);
         tearTimerRef.current = window.setTimeout(resolve, 1000);
       });
-      const [session] = await Promise.all([api.join(code.trim(), nickname.trim()), waitForDrop]);
-      setSession(session);
-      nav("/", { replace: true });
+      const [session] = await Promise.all([
+        api.join(code.trim(), nickname.trim(), password, "signup"),
+        waitForDrop,
+      ]);
+      await finishAuth(session, nickname.trim(), password);
     } catch (err) {
       setTornDone(false);
       setTicketKey((k) => k + 1);
       setError((err as Error).message || "Could not join festival");
+      // Bounce back to the credentials form if username is already taken.
+      setStep("login");
     } finally {
       setBusy(false);
     }
@@ -164,7 +226,6 @@ export default function Join() {
 
   return (
     <div className="pt-safe relative mx-auto flex min-h-dvh max-w-md flex-col justify-center overflow-hidden px-6 pb-10">
-
       <AnimatePresence mode="wait">
         {step === "code" && (
           <motion.div
@@ -181,7 +242,7 @@ export default function Join() {
                 <span className="text-festival">Photoval</span>
               </h1>
               <p className="mt-3 text-lg text-muted">
-                Your festival story — before, during and after — told by everyone's photos.
+                Your festival story — before, during and after.
               </p>
             </div>
 
@@ -223,10 +284,84 @@ export default function Join() {
                 </div>
               )}
 
-              <p className="text-center text-xs text-muted">
-                Scan the festival QR code or enter its code to tear your entry pass.
-              </p>
+              <div className="mt-2 flex items-center gap-3">
+                <div className="h-px flex-1 bg-line" />
+                <span className="text-xs text-muted">or</span>
+                <div className="h-px flex-1 bg-line" />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setQrOpen(true)}
+                className="flex h-12 w-full items-center justify-center gap-2.5 rounded-2xl border border-line bg-ink-2 text-sm font-semibold text-white transition active:scale-[0.98] active:bg-ink-3"
+              >
+                <IconQr width={20} height={20} className="text-accent" />
+                Scan QR code
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setStep("signin");
+                }}
+                className="mt-2 text-center text-sm font-semibold text-accent"
+              >
+                Already have an account? Sign in
+              </button>
             </div>
+          </motion.div>
+        )}
+
+        {step === "signin" && (
+          <motion.div
+            key="signin-step"
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -16 }}
+            transition={{ duration: 0.25 }}
+            className="flex flex-col"
+          >
+            <div className="mb-8">
+              <img src="/icon.svg" alt="" className="mb-5 size-14" />
+              <h1 className="text-3xl font-black">Welcome back</h1>
+              <p className="mt-1 text-sm text-muted">Pick up right where you left off.</p>
+            </div>
+
+            <form onSubmit={submitDirectSignIn} className="flex flex-col gap-3.5">
+              <input
+                value={nickname}
+                onChange={(e) => setNickname(e.target.value)}
+                placeholder="Username"
+                autoComplete="username"
+                maxLength={40}
+                autoFocus
+                className="h-14 rounded-2xl border border-line bg-ink-2 px-4 text-base outline-none focus:border-accent"
+              />
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Password"
+                autoComplete="current-password"
+                maxLength={128}
+                className="h-14 rounded-2xl border border-line bg-ink-2 px-4 text-base outline-none focus:border-accent"
+              />
+              <ErrorNote error={error} />
+              <Button type="submit" loading={busy} disabled={!nickname.trim() || !password} className="mt-1 h-14 text-base">
+                Sign in
+              </Button>
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setStep("code");
+                }}
+                className="mt-2 text-center text-sm text-muted"
+              >
+                ← Join with festival code or QR
+              </button>
+            </form>
           </motion.div>
         )}
 
@@ -246,7 +381,7 @@ export default function Join() {
               </div>
             ) : (
               <>
-                <div className="mb-8 flex flex-col items-center text-center">
+                <div className="mb-6 flex flex-col items-center text-center">
                   <div className="mb-3 flex items-center gap-3">
                     <img
                       src={ticketImage}
@@ -274,33 +409,64 @@ export default function Join() {
                     intro
                     fontSize={116}
                     fontWeight={800}
-                    style={{ height: "96px", minHeight: "96px" }}
+                    style={{ height: "90px", minHeight: "90px" }}
                     fontFamily="inherit"
                     letterSpacing="-0.06em"
                     lineHeight={0.9}
                   />
-                  <p className="mt-2 text-base text-muted">
-                    Pick a nickname so friends can tag you in photos and build your festival story.
-                  </p>
                 </div>
 
-                <form onSubmit={submitNickname} className="flex flex-col gap-4">
-                  <label className="flex flex-col gap-2">
-                    <span className="text-sm font-medium text-muted">Your nickname</span>
-                    <input
-                      value={nickname}
-                      onChange={(e) => setNickname(e.target.value)}
-                      placeholder="What should friends call you?"
-                      maxLength={40}
-                      autoFocus
-                      className="h-14 rounded-2xl border border-line bg-ink-2 px-4 text-lg outline-none focus:border-accent"
-                    />
-                  </label>
+                <div className="mb-4 grid grid-cols-2 gap-1.5 rounded-2xl border border-line bg-ink-2 p-1">
+                  {(
+                    [
+                      ["signup", "Create account"],
+                      ["login", "Sign in"],
+                    ] as const
+                  ).map(([m, label]) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => {
+                        setAuthMode(m);
+                        setError(null);
+                      }}
+                      className={`h-10 rounded-xl text-sm font-semibold transition ${
+                        authMode === m ? "bg-white text-ink" : "text-muted"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <form onSubmit={submitFestivalAuth} className="flex flex-col gap-3.5">
+                  <input
+                    value={nickname}
+                    onChange={(e) => setNickname(e.target.value)}
+                    placeholder="Unique username"
+                    autoComplete="username"
+                    maxLength={40}
+                    autoFocus
+                    className="h-14 rounded-2xl border border-line bg-ink-2 px-4 text-base outline-none focus:border-accent"
+                  />
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={authMode === "signup" ? "Password (min 4 chars)" : "Password"}
+                    autoComplete={authMode === "signup" ? "new-password" : "current-password"}
+                    maxLength={128}
+                    className="h-14 rounded-2xl border border-line bg-ink-2 px-4 text-base outline-none focus:border-accent"
+                  />
                   <ErrorNote error={error} />
-                  <Button type="submit" disabled={!nickname.trim()} className="mt-2 h-14 text-lg">
-                    Get my pass
+                  <Button
+                    type="submit"
+                    loading={busy}
+                    disabled={!nickname.trim() || password.length < 4}
+                    className="mt-1 h-14 text-base"
+                  >
+                    {authMode === "signup" ? "Get my pass" : "Sign in & enter"}
                   </Button>
-                  <p className="text-center text-xs text-muted">No account, no password. Your device remembers you.</p>
                   {!codeParam && (
                     <button
                       type="button"
@@ -437,12 +603,14 @@ export default function Join() {
                 }}
                 className="mt-4 text-xs text-muted underline-offset-4 hover:text-white hover:underline"
               >
-                Change nickname
+                Back
               </button>
             )}
           </motion.div>
         )}
       </AnimatePresence>
+
+      <QrScannerModal open={qrOpen} onClose={() => setQrOpen(false)} onScanned={handleQrScanned} />
     </div>
   );
 }

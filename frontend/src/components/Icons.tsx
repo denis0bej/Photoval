@@ -77,3 +77,11 @@ export const IconHeart = ({ filled, ...p }: SVGProps<SVGSVGElement> & { filled?:
     <path d="M19.5 12.57 12 20l-7.5-7.43A5 5 0 0 1 12 5.64a5 5 0 0 1 7.5 6.93z" />
   </svg>
 );
+export const IconQr = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <rect x="3" y="3" width="6" height="6" rx="1" />
+    <rect x="15" y="3" width="6" height="6" rx="1" />
+    <rect x="3" y="15" width="6" height="6" rx="1" />
+    <path d="M15 15h2v2h-2zM19 15h2v2h-2zM15 19h2v2h-2zM19 19h2v2h-2z" />
+  </svg>
+);

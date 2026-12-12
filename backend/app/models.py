@@ -44,11 +44,38 @@ class Festival(Base):
     created_at: Mapped[datetime] = _created()
 
 
+class User(Base):
+    """Cross-festival & cross-device account (unique username + salted scrypt password).
+    `face_vault` holds only client-side AES-GCM encrypted ciphertext — unreadable by the server."""
+
+    __tablename__ = "users"
+    id: Mapped[uuid.UUID] = _uuid()
+    username: Mapped[str] = mapped_column(String(40))
+    username_lower: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    face_vault: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _created()
+
+
 class Member(Base):
     __tablename__ = "members"
     id: Mapped[uuid.UUID] = _uuid()
     festival_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("festivals.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
     nickname: Mapped[str] = mapped_column(String(40))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    discoverable: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    created_at: Mapped[datetime] = _created()
+
+
+class DeviceSession(Base):
+    """Multi-device bearer tokens so one account can stay signed in on multiple phones/browsers."""
+
+    __tablename__ = "device_sessions"
+    id: Mapped[uuid.UUID] = _uuid()
+    member_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("members.id", ondelete="CASCADE"), index=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     created_at: Mapped[datetime] = _created()
 
@@ -159,6 +186,19 @@ class FestivalAsset(Base):
     created_at: Mapped[datetime] = _created()
 
 
+class FestivalEvent(Base):
+    """Festival schedule slot (e.g., headliner set, opening ceremony) used by Festival Wrapped."""
+
+    __tablename__ = "festival_events"
+    id: Mapped[uuid.UUID] = _uuid()
+    festival_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("festivals.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(120))
+    stage: Mapped[str | None] = mapped_column(String(80))
+    start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _created()
+
+
 class Render(Base):
     __tablename__ = "renders"
     id: Mapped[uuid.UUID] = _uuid()
@@ -177,12 +217,15 @@ class Render(Base):
 
 __all__ = [
     "Festival",
+    "User",
     "Member",
+    "DeviceSession",
     "Media",
     "Face",
     "Appearance",
     "Favorite",
     "Track",
     "FestivalAsset",
+    "FestivalEvent",
     "Render",
 ]
