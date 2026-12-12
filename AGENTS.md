@@ -346,7 +346,11 @@ gh pr merge <number> --merge --delete-branch
 
 ## 11. How to run
 
-**One command** (after the prerequisites below): `.\start.ps1`, or double-click `start.cmd`. It sets up whatever is missing and runs infra, API, worker and frontend; Ctrl+C stops the apps. `-Tunnel` adds the phone HTTPS URL, `-SetupOnly` installs without running. The manual steps are below.
+**One command** (after the prerequisites below):
+- **Linux / macOS**: `./start.sh` (`--tunnel` adds the phone HTTPS URL, `--setup-only` installs without running).
+- **Windows**: `.\start.ps1`, or double-click `start.cmd` (`-Tunnel` adds the phone HTTPS URL, `-SetupOnly` installs without running).
+
+Both launchers set up whatever is missing, start infra, API, worker and frontend, and print all clickable local/LAN/tunnel page URLs (`/`, `/admin`, `/find`, `/upload`, `/story`, `/me`, `/api/docs`); Ctrl+C stops the apps. The manual steps are below.
 
 > Prerequisites: Docker Desktop, Python 3.12, Node 20+, FFmpeg on PATH (`winget install Gyan.FFmpeg`), NVIDIA driver, `cloudflared` (`winget install Cloudflare.cloudflared`). First run downloads ~1.3 GB of models into `models/`.
 
