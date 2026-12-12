@@ -75,7 +75,7 @@ def _load_assets(items: list[Candidate], tmp: Path) -> tuple[dict, dict]:
             videos[c.id] = storage.download(c.key, tmp / f"{c.id}.mp4")
         else:
             img = open_image(storage.get_bytes(c.key))
-            stills[c.id] = compose.load_still(to_bgr(img, max_side=2700))
+            stills[c.id] = compose.load_still(to_bgr(img, max_side=2700), c.face_boxes)
     return stills, videos
 
 
