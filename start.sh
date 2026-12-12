@@ -157,6 +157,7 @@ cleanup() {
   done
   wait 2>/dev/null || true
   [[ -n "$TUNNEL_LOG" && -f "$TUNNEL_LOG" ]] && rm -f "$TUNNEL_LOG"
+  [[ -n "${TUNNEL_URL_FILE:-}" && -f "$TUNNEL_URL_FILE" ]] && rm -f "$TUNNEL_URL_FILE"
   echo "Stopped. Docker services are still up (run 'docker compose stop' to stop them)."
 }
 trap cleanup INT TERM EXIT
@@ -178,6 +179,8 @@ start_bg "Worker (Dramatiq)" "$BACKEND" "$BIN/dramatiq" worker.tasks --processes
 start_bg "Frontend (Vite :5173)" "$FRONTEND" npm run dev -- --strictPort
 
 TUNNEL_URL=""
+TUNNEL_URL_FILE="$ROOT/data/tunnel_url.txt"
+rm -f "$TUNNEL_URL_FILE"
 if $TUNNEL; then
   step "Starting Cloudflare Tunnel (HTTPS)"
   TUNNEL_LOG="$(mktemp -t photoval-tunnel.XXXXXX.log)"
@@ -186,7 +189,11 @@ if $TUNNEL; then
   # Wait up to 15s for cloudflared to print the assigned trycloudflare.com URL.
   for _ in $(seq 1 30); do
     TUNNEL_URL="$(grep -oE 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' "$TUNNEL_LOG" | head -n 1 || true)"
-    [[ -n "$TUNNEL_URL" ]] && break
+    if [[ -n "$TUNNEL_URL" ]]; then
+      mkdir -p "$ROOT/data"
+      printf '%s\n' "$TUNNEL_URL" > "$TUNNEL_URL_FILE"
+      break
+    fi
     sleep 0.5
   done
 else

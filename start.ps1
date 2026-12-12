@@ -1,4 +1,4 @@
-# Starts all of Photoval: infra (Docker), API, GPU worker and frontend. Ctrl+C stops the three apps.
+﻿# Starts all of Photoval: infra (Docker), API, GPU worker and frontend. Ctrl+C stops the three apps.
 #   .\start.ps1              set up what is missing, then run
 #   .\start.ps1 -Tunnel      also open a Cloudflare tunnel (HTTPS URL for phones)
 #   .\start.ps1 -SetupOnly   install and migrate, do not run
@@ -74,10 +74,15 @@ foreach ($port in 8000, 5173) {
 
 $env:VIRTUAL_ENV = $venv
 $env:PATH = "$scripts;$env:PATH"
+$tunnelUrlFile = Join-Path $root "data\tunnel_url.txt"
+$tunnelLog = Join-Path $env:TEMP "photoval-tunnel-$PID.log"
+Remove-Item $tunnelUrlFile, $tunnelLog -ErrorAction SilentlyContinue
 $apps = @()
-function Start-App($name, $exe, $arguments, $dir) {
+function Start-App($name, $exe, $arguments, $dir, $stderrFile = $null) {
     Step "Starting $name"
-    $p = Start-Process $exe -ArgumentList $arguments -WorkingDirectory $dir -NoNewWindow -PassThru
+    $opts = @{ FilePath = $exe; ArgumentList = $arguments; WorkingDirectory = $dir; NoNewWindow = $true; PassThru = $true }
+    if ($stderrFile) { $opts.RedirectStandardError = $stderrFile }
+    $p = Start-Process @opts
     $null = $p.Handle  # keeps ExitCode readable in Windows PowerShell
     $script:apps += [pscustomobject]@{ Name = $name; Process = $p }
 }
@@ -86,7 +91,22 @@ try {
     Start-App "API" "$scripts\uvicorn.exe" "app.main:app --reload --host 0.0.0.0 --port 8000" $backend
     Start-App "worker" "$scripts\dramatiq.exe" "worker.tasks --processes 1 --threads 2" $backend
     Start-App "frontend" "npm.cmd" "run dev -- --strictPort" $frontend
-    if ($Tunnel) { Start-App "tunnel" "cloudflared" "tunnel --url http://localhost:8080" $root }
+    $tunnelUrl = ""
+    if ($Tunnel) {
+        Start-App "tunnel" "cloudflared" "tunnel --url http://localhost:8080" $root $tunnelLog
+        for ($i = 0; $i -lt 30; $i++) {
+            if (Test-Path $tunnelLog) {
+                $m = Select-String -Path $tunnelLog -Pattern 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($m) {
+                    $tunnelUrl = $m.Matches[0].Value
+                    New-Item -ItemType Directory -Path (Split-Path $tunnelUrlFile) -Force | Out-Null
+                    [System.IO.File]::WriteAllText($tunnelUrlFile, "$tunnelUrl`n")
+                    break
+                }
+            }
+            Start-Sleep -Milliseconds 500
+        }
+    }
 
     Write-Host "`n============================================================" -ForegroundColor Green
     Write-Host "  Photoval is running!  (Press Ctrl+C to stop)" -ForegroundColor Green
@@ -103,9 +123,16 @@ try {
     Write-Host "  API Health           : http://localhost:8080/api/health" -ForegroundColor Cyan
     Write-Host "  Vite Dev (direct)    : http://localhost:5173" -ForegroundColor Cyan
     if ($Tunnel) {
-        Write-Host "`nPhone (Cloudflare Tunnel, HTTPS): look for the https://<...>.trycloudflare.com link in the output above." -ForegroundColor Green
+        if ($tunnelUrl) {
+            Write-Host "`nPhone (Cloudflare Tunnel, HTTPS — join QR codes use this URL):" -ForegroundColor Green
+            Write-Host "  App                  : $tunnelUrl" -ForegroundColor Cyan
+            Write-Host "  Admin                : $tunnelUrl/admin" -ForegroundColor Cyan
+            Write-Host "  API Docs             : $tunnelUrl/api/docs" -ForegroundColor Cyan
+        } else {
+            Write-Host "`nPhone (Cloudflare Tunnel, HTTPS): still initializing — check $tunnelLog" -ForegroundColor Yellow
+        }
     } else {
-        Write-Host "`nTip: Run .\start.ps1 -Tunnel for an HTTPS phone URL (camera + PWA)." -ForegroundColor Yellow
+        Write-Host "`nTip: Run .\start.ps1 -Tunnel for an HTTPS phone URL (camera + PWA + tunnel QR)." -ForegroundColor Yellow
     }
     Write-Host "============================================================`n" -ForegroundColor Green
 
@@ -117,5 +144,6 @@ finally {
     foreach ($app in $apps) {
         if (-not $app.Process.HasExited) { taskkill /PID $app.Process.Id /T /F | Out-Null }
     }
+    Remove-Item $tunnelUrlFile, $tunnelLog -ErrorAction SilentlyContinue
     Write-Host "Stopped. Docker services are still up (docker compose stop to stop them)."
 }

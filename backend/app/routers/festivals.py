@@ -267,12 +267,49 @@ def festival_logo(code: str, request: Request, db: Session = Depends(get_db)):
     return stream_object(request, f.cover_key)
 
 
+def resolve_public_url(request: Request) -> tuple[str, bool]:
+    """Public base URL for join links & QR codes.
+
+    Priority:
+      1. Explicit `PUBLIC_URL` env var (custom domain or manual tunnel).
+      2. Runtime file `data/tunnel_url.txt` written live by `start.ps1 -Tunnel` / `start.sh --tunnel`.
+      3. Incoming request's forwarded/host headers.
+    """
+    s = get_settings()
+    configured = s.public_url.strip().rstrip("/")
+    if configured.startswith(("http://", "https://")):
+        return configured, True
+
+    try:
+        if s.public_url_file.is_file():
+            raw = s.public_url_file.read_text(encoding="utf-8").strip().splitlines()
+            if raw:
+                candidate = raw[0].strip().rstrip("/")
+                if candidate.startswith(("http://", "https://")):
+                    return candidate, True
+    except OSError:
+        pass
+
+    raw_host = request.headers.get("x-forwarded-host") or request.headers.get("host") or "localhost:8080"
+    host = raw_host.strip()
+    scheme = (request.headers.get("x-forwarded-proto") or request.url.scheme or "http").strip()
+    is_public = host.endswith(".trycloudflare.com") or (
+        scheme == "https" and not host.startswith(("localhost", "127.0.0.1"))
+    )
+    return f"{scheme}://{host}", is_public
+
+
+@router.get("/public-url", response_model=schemas.PublicUrlOut)
+def public_url(request: Request):
+    url, is_tunnel = resolve_public_url(request)
+    return schemas.PublicUrlOut(url=url, is_tunnel=is_tunnel)
+
+
 @router.get("/festivals/{code}/qr.png")
 def join_qr(code: str, request: Request, db: Session = Depends(get_db)):
     f = get_festival_by_code(db, code)
-    host = request.headers.get("x-forwarded-host") or request.headers.get("host", "localhost:8080")
-    scheme = request.headers.get("x-forwarded-proto", request.url.scheme)
-    img = qrcode.make(f"{scheme}://{host}/f/{f.code}", box_size=12, border=2)
+    base, _ = resolve_public_url(request)
+    img = qrcode.make(f"{base}/f/{f.code}", box_size=12, border=2)
     buf = io.BytesIO()
     img.save(buf, format="PNG")
-    return Response(buf.getvalue(), media_type="image/png")
+    return Response(buf.getvalue(), media_type="image/png", headers={"Cache-Control": "no-store"})

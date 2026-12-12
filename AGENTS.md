@@ -240,7 +240,8 @@ Auth: member token in `Authorization: Bearer <token>`. Admin endpoints need a lo
 | `POST /admin/festivals/{id}/recap` | Trigger the festival recap |
 | `GET /admin/festivals` · `GET /admin/festivals/{id}/stats` · `GET /admin/renders/{id}/file` | List / stats / recap file |
 | `GET /festivals/{code}/logo` | Public festival logo image used on the tear-ticket pass |
-| `GET /festivals/{code}/qr.png` | Join QR code (public, encodes `https://<host>/f/<code>`) |
+| `GET /public-url` | Active public base URL for join links & QR codes (`PUBLIC_URL` → `data/tunnel_url.txt` written by `-Tunnel`/`--tunnel` → request host) |
+| `GET /festivals/{code}/qr.png` | Join QR code (public, encodes `<public-url>/f/<code>`, `Cache-Control: no-store` so tunnel updates show immediately) |
 
 **Contract rule:** request/response models live in `backend/app/schemas.py` (pydantic) and are mirrored in `frontend/src/api/types.ts`. If you change one, change the other in the same PR.
 

@@ -22,6 +22,7 @@ import type {
   Phase,
   ProbeTarget,
   PlanOut,
+  PublicUrlOut,
   RenderCandidatesOut,
   RenderIn,
   RenderOut,
@@ -161,6 +162,7 @@ function uploadXhr<T>(path: string, form: FormData, onProgress: (p: number) => v
 }
 
 export const api = {
+  publicUrl: () => request<PublicUrlOut>("/public-url"),
   festival: (code: string) => request<Festival>(`/festivals/${encodeURIComponent(code)}`),
   join: (code: string, nickname: string, password: string, mode: "signup" | "login" = "signup") =>
     request<JoinOut>(`/festivals/${encodeURIComponent(code)}/join`, {
