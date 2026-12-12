@@ -11,6 +11,7 @@ import Me from "./pages/Me";
 import Story from "./pages/Story";
 import Upload from "./pages/Upload";
 import Viewer from "./pages/Viewer";
+import Wrapped from "./pages/Wrapped";
 
 function RequireSession() {
   const { session, ready } = useSession();
@@ -67,6 +68,7 @@ export default function App() {
             <Route path="/me" element={<Me />} />
           </Route>
           <Route path="/m/:id" element={<Viewer />} />
+          <Route path="/wrapped" element={<Wrapped />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

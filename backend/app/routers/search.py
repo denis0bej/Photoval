@@ -266,6 +266,67 @@ def face_search_vectors(
     return schemas.FaceSearchOut(faces_in_selfie=n, matches=matches)
 
 
+def _matching_face_ids(
+    db: Session,
+    embs: list[np.ndarray],
+    festival_id: uuid.UUID,
+    threshold: float,
+) -> set[uuid.UUID]:
+    """Find all Face IDs in a festival (including already-blocked ones) matching any embedding."""
+    if not embs:
+        return set()
+    db.execute(text("SET LOCAL hnsw.ef_search = 400"))
+    matched: set[uuid.UUID] = set()
+    for emb in embs:
+        dist = Face.emb.cosine_distance(emb.tolist())
+        rows = db.execute(
+            select(Face.id, (1 - dist).label("sim"))
+            .join(Media, Media.id == Face.media_id)
+            .where(Media.festival_id == festival_id)
+            .order_by(dist)
+            .limit(1000)
+        )
+        for fid, sim in rows:
+            if sim >= threshold:
+                matched.add(fid)
+    return matched
+
+
+@router.post("/search/face/discoverable", response_model=schemas.FaceDiscoverableOut)
+def set_face_discoverable(
+    body: schemas.FaceDiscoverableIn,
+    member: Member = Depends(current_member),
+    db: Session = Depends(get_db),
+):
+    """Toggle whether the member's face can be found via face search in this festival.
+    When vectors are sent from the user's phone (or a live probe), matching gallery faces are
+    immediately marked search_blocked = (not discoverable) and the vectors are discarded."""
+    member.discoverable = body.discoverable
+    threshold = get_settings().face_match_threshold + 0.05
+
+    face_ids: set[uuid.UUID] = set(
+        db.scalars(
+            select(Face.id)
+            .join(Media, Media.id == Face.media_id)
+            .where(Media.festival_id == member.festival_id, Face.tagged_member_id == member.id)
+        )
+    )
+    if body.vectors:
+        if not body.consent:
+            raise HTTPException(400, "Consent is required to match your face")
+        embs = _normalize_vectors(body.vectors)
+        try:
+            face_ids |= _matching_face_ids(db, embs, member.festival_id, threshold)
+        finally:
+            del embs
+
+    blocked = not body.discoverable
+    if face_ids:
+        db.execute(update(Face).where(Face.id.in_(face_ids)).values(search_blocked=blocked))
+    db.commit()
+    return schemas.FaceDiscoverableOut(discoverable=member.discoverable, updated_faces=len(face_ids))
+
+
 @router.post("/search/face/hide-me", response_model=schemas.HideMeOut)
 def hide_me(
     selfie: UploadFile = File(...),
@@ -277,21 +338,12 @@ def hide_me(
     if not consent:
         raise HTTPException(400, "Consent is required to scan your face")
     emb, _ = _selfie_embedding(selfie)
-    db.execute(text("SET LOCAL hnsw.ef_search = 400"))
-    dist = Face.emb.cosine_distance(emb.tolist())
     threshold = get_settings().face_match_threshold + 0.05
-    ids = [
-        fid
-        for fid, sim in db.execute(
-            select(Face.id, (1 - dist).label("sim"))
-            .join(Media, Media.id == Face.media_id)
-            .where(Media.festival_id == member.festival_id)
-            .order_by(dist)
-            .limit(1000)
-        )
-        if sim >= threshold
-    ]
-    del emb
+    try:
+        ids = _matching_face_ids(db, [emb], member.festival_id, threshold)
+    finally:
+        del emb
+    member.discoverable = False
     if ids:
         db.execute(update(Face).where(Face.id.in_(ids)).values(search_blocked=True))
     db.commit()

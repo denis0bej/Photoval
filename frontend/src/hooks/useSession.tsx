@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { api, ApiError, loadSession, saveSession } from "../api/client";
+import { api, ApiError, faceProfileKey, loadFaceProfile, loadSession, saveFaceProfile, saveSession } from "../api/client";
+import { decryptFaceVault } from "../api/faceVault";
 import type { JoinOut } from "../api/types";
 
 interface SessionCtx {
@@ -19,7 +20,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setState(s);
   }, []);
 
-  // Validate the stored token and re-sync the auth cookie (needed for <img>/<video> requests).
+  // Validate the stored token, re-sync auth cookie, and restore encrypted face vault if needed.
   useEffect(() => {
     if (!session) {
       setReady(true);
@@ -27,7 +28,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
     api
       .me()
-      .then((s) => setSession({ ...s, token: session.token }))
+      .then(async (s) => {
+        const merged = { ...s, token: session.token };
+        setSession(merged);
+        const key = faceProfileKey(merged.member);
+        if (merged.face_vault && key && !loadFaceProfile(key, merged.member.id)) {
+          const vectors = await decryptFaceVault(merged.face_vault);
+          if (vectors) saveFaceProfile(key, vectors);
+        }
+      })
       .catch((e) => {
         if (e instanceof ApiError && e.status === 401) setSession(null);
       })

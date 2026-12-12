@@ -16,12 +16,22 @@ export interface Festival {
 export interface Member {
   id: string;
   nickname: string;
+  discoverable?: boolean;
+  user_id?: string | null;
 }
 
 export interface JoinOut {
   token: string;
   member: Member;
   festival: Festival;
+  face_vault?: string | null;
+}
+
+export interface MyFestivalOut {
+  festival: Festival;
+  member_id: string;
+  is_current: boolean;
+  joined_at: string;
 }
 
 export interface FaceOut {
@@ -97,6 +107,11 @@ export interface HideMeOut {
   hidden_faces: number;
 }
 
+export interface FaceDiscoverableOut {
+  discoverable: boolean;
+  updated_faces: number;
+}
+
 export interface RenderOut {
   id: string;
   kind: RenderKind;
@@ -123,6 +138,67 @@ export interface FestivalAssetOut {
   id: string;
   kind: "sticker" | "frame";
   url: string;
+}
+
+export interface FestivalEventIn {
+  title: string;
+  stage?: string | null;
+  start_at: string;
+  end_at: string;
+}
+
+export interface FestivalEventOut {
+  id: string;
+  title: string;
+  stage: string | null;
+  start_at: string;
+  end_at: string;
+}
+
+export interface WrappedStats {
+  total_memories: number;
+  photos_of_me: number;
+  uploads: number;
+  videos: number;
+  favorites: number;
+  tagged_by_friends: number;
+  unique_friends: number;
+  peak_hour: string | null;
+}
+
+export interface WrappedCoStar {
+  member: Member | null;
+  shared_count: number;
+  sample_thumbs: string[];
+  sample_media_ids: string[];
+}
+
+export interface WrappedEventActivity {
+  id: string;
+  title: string;
+  stage: string | null;
+  start_at: string;
+  end_at: string;
+  is_auto: boolean;
+  photo_count: number;
+  vibe_tag: string;
+  summary: string;
+  with_friends: string[];
+  photos: MediaOut[];
+}
+
+export interface WrappedOut {
+  festival: Festival;
+  member: Member;
+  persona: string;
+  persona_sub: string;
+  stats: WrappedStats;
+  top_friends: WrappedCoStar[];
+  biggest_group_photo: MediaOut | null;
+  biggest_group_faces: number;
+  best_shot: MediaOut | null;
+  events: WrappedEventActivity[];
+  has_custom_schedule: boolean;
 }
 
 export interface RenderCandidatesOut {

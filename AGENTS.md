@@ -30,7 +30,7 @@ Hard constraints:
 |---|---|
 | Stack | React + Vite + TypeScript + Tailwind (PWA) · FastAPI (Python 3.12) · Python worker (Dramatiq on Redis) · PostgreSQL 16 + pgvector · **SeaweedFS** (S3-compatible; MinIO images are no longer published) · FFmpeg |
 | Hardware | Windows laptop with an NVIDIA GPU (RTX 4050, 6 GB). **Hybrid setup**: Postgres / Redis / SeaweedFS / Caddy run in Docker; the API and the GPU worker run **natively** in a Python venv |
-| Auth | **No accounts.** Strictly 6-character uppercase alphanumeric festival code (or QR) → pick a nickname → tear the festival ticket pass (logo + nickname; drag or click/tap, 1s delay) → anonymous device token (stored in `localStorage`, sent as `Authorization: Bearer`, mirrored in an httpOnly `pv_token` cookie so `<img>`/`<video>` requests are authenticated) |
+| Auth | **Unique username + password** (`users` table, salted `scrypt`, case-insensitive unique username) + multi-device bearer tokens (`device_sessions`, mirrored in httpOnly `pv_token` cookie). Enter 6-char festival code or scan QR (in-app camera scanner) → Create account (unique username + password → tear ticket pass) or Sign in (resumes photos, favorites, Wrapped, festivals & client-side AES-GCM encrypted `face_vault` across devices) |
 | Visibility | Media is **public within the festival** by default. The uploader can mark an item **private**: hidden from the gallery, face search and recap, but still used in the uploader's own story |
 | Phases (pre/during/post) | **EXIF date only**: compare `DateTimeOriginal` (video: ffprobe `creation_time`) to the festival's start/end in the festival's timezone. If there's no EXIF, use the **upload time** |
 | Music | The festival admin uploads **licensed / royalty-free** tracks per festival. No copyrighted lineup tracks. When creating a video the **user picks one of them** (with a 10 s preview) or **Auto** (a track long enough for the video) |
@@ -120,12 +120,15 @@ frontend/
 | Table | Columns |
 |---|---|
 | `festivals` | id, name, code (short, unique), start_at, end_at, timezone, cover_key |
-| `members` | id, festival_id, nickname, token_hash, created_at |
+| `users` | id, username, username_lower (unique), password_hash (scrypt), face_vault (client-side AES-GCM encrypted face signature backup; unreadable by server), created_at |
+| `members` | id, festival_id, user_id (nullable FK → users), nickname, token_hash, discoverable, created_at |
+| `device_sessions` | id, member_id, token_hash (unique), created_at (multi-device tokens) |
 | `media` | id, festival_id, uploader_id, kind (`photo`\|`video`), key, content_type, thumb_key, large_key, proxy_key, client_taken_at, w, h, duration, taken_at, taken_at_source (`exif`\|`upload`), phase (`pre`\|`during`\|`post`), is_private, status (`pending`\|`processing`\|`ready`\|`failed`), scores jsonb, score float, clip_emb vector(768), best_segment jsonb (videos) |
 | `faces` | id, media_id, frame_ts (videos), bbox jsonb, det_score, emb vector(512), search_blocked bool, tagged_member_id (nullable) **plus an HNSW index on `emb` with cosine ops** |
 | `appearances` | member_id, media_id, source (`search`\|`tag`). This stores "photos of me" as **plain links, not biometrics** |
 | `favorites` | member_id, media_id, created_at. Saved/favorited festival photos & clips per member (including others' public uploads) |
 | `tracks` | id, festival_id, title, key, bpm, beats jsonb, downbeats jsonb, beat_strengths jsonb (0..1 per beat) |
+| `festival_events` | id, festival_id, title, stage (nullable), start_at, end_at, created_at. Organizer schedule slots used by Festival Wrapped |
 | `renders` | id, festival_id, member_id (nullable for recap), kind (`story`\|`hype`\|`recap`\|`collage`), status, progress, output_key, params jsonb, error |
 
 ---
@@ -199,7 +202,8 @@ Auth: member token in `Authorization: Bearer <token>`. Admin endpoints need the 
 
 | Method & path | Purpose |
 |---|---|
-| `POST /festivals/{code}/join` `{nickname}` | → `{token, member, festival}` |
+| `POST /festivals/{code}/join` `{nickname, password, mode}` · `POST /auth/login` `{username, password}` | Create unique account (409 if taken) or sign in across devices → `{token, member, festival, face_vault}` |
+| `GET /me/festivals` · `POST /me/festivals/switch` `{festival_id?\|code?}` · `PUT /me/face-vault` | List joined festivals / switch or join another festival without signing out / sync client-encrypted face vault |
 | `GET /festivals/{code}` | Public festival info |
 | `POST /media` (multipart, multiple files, `is_private`, optional `taken_at`) | Upload → enqueue ingest |
 | `GET /media?phase=&cursor=` | Gallery feed (public + own private) |
@@ -212,10 +216,12 @@ Auth: member token in `Authorization: Bearer <token>`. Admin endpoints need the 
 | `POST /search/face` (1–5 selfies + `consent=true`, optional `return_profile=true`) | Ranked matches across all pose frames (max similarity per photo). Excludes others' private items and `search_blocked` faces. **Never persisted server-side**; when `return_profile=true`, returns the vectors to the phone for on-device `localStorage` |
 | `POST /search/face/probe` (live frame + `target` + `consent=true`) | Live Revolut-style verification probe: fast SCRFD landmark framing & head-turn yaw check (`center` → `side_any` → opposite side); embeds via ArcFace only when the pose passes. Frames & vectors live strictly in memory |
 | `POST /search/face/vectors` (`{vectors, consent: true}`) | One-tap refresh using on-device face vectors (1–5 × 512-d). Never persisted or logged server-side |
-| `POST /search/face/hide-me` (selfie) | Sets `search_blocked` on matching faces |
+| `POST /search/face/discoverable` (`{discoverable, vectors?, consent}`) · `POST /search/face/hide-me` (selfie) | Toggle face-search discoverability ON/OFF (`members.discoverable` + sets `search_blocked` on matching & tagged faces; vectors live strictly in memory). New uploads matching already-blocked gallery faces are auto-blocked on ingest |
 | `POST /appearances` `{media_ids}` · `GET /me/photos` | "Add to my photos" / list them |
 | `GET /members?q=` | Prefix nickname autocomplete (returns `[]` when `q` is empty; never dumps all members) |
 | `POST /faces/{id}/tag` `{member_id}` · `DELETE /faces/{id}/tag` · `GET /me/tagged` | Tag / untag (also creates an `appearances` row) / list photos where others tagged you |
+| `GET /me/wrapped` | Personal Festival Wrapped: persona, stats, top co-appearing squad members (who you appeared with most), best shot, and what you were doing during each organizer `festival_event` (or automatic time-of-day chapters if no schedule is configured) |
+| `GET/POST /admin/festivals/{id}/events` · `POST /admin/festivals/{id}/events/sample` · `DELETE /admin/festivals/{id}/events/{event_id}` | Organizer festival schedule slots (title, optional stage, start/end) powering Festival Wrapped event recaps |
 | `POST /renders` `{kind, track_id?, with_me?, by_me?, media_ids?}` · `GET /renders/{id}` · `GET /renders/{id}/file` · `GET /me/renders` | Generate a story / hype / collage, then poll status. `track_id` null = Auto; `media_ids` = the user's ordered selection from the preview (re-filtered server-side, so privacy rules still apply). `/me/renders` also includes finished festival recaps |
 | `POST /renders/plan` (same body) | Preview: the media the video will use, in order (with chapters for a story), the track and the length. Send it again with `media_ids` after edits |
 | `GET /renders/candidates?with_me=&by_me=` | How many photos each filter gives (for the live counts) |
@@ -255,19 +261,18 @@ Design rules:
    - Reject videos over 15s client-side.
    - Per-file progress and a private toggle.
 4. **Viewer**:
-   - Full-screen with swipe between items.
-   - Face circles overlaid → tap → nickname picker to tag.
-   - Owner can delete or toggle private.
+   - Full-screen with swipe between items, "I'm in this", favorite heart, download, and owner private/delete controls.
 5. **Find me**:
+   - **Allow face search** ON/OFF toggle (`POST /search/face/discoverable`), also available on **Me**.
    - Consent sheet → **Revolut-style fullscreen live front-camera verification (`getUserMedia`)** with real-time SCRFD landmark pose tracking via `POST /search/face/probe` (no photo upload picker). Automatically guides and verifies **Center → Left → Opposite side** with live oval ring color/progress, framing prompts (`Move closer`, `Center your face`, `Turn slightly left`, `Turn to the other side`), haptic feedback, and a green verified checkmark. Shows a clear HTTPS/permission prompt if the live camera is unavailable instead of silently opening an image uploader.
    - Saves the 3-angle face signature **only on the user's phone (`localStorage`)** so opening **Find me** auto-refreshes (and offers a 1-tap **Refresh** button) for new photos without re-scanning, plus **Rescan face** and **Forget my face** actions (also cleared when leaving the festival).
    - Explicit scanning spinner state, results grid with checkboxes showing only photos not already in "Photos of me" (with an "all caught up" state if every match is already saved) → "Add to my photos".
-   - A "Hide me from search" link (uses live camera verification and wipes any local face profile).
-6. **My Story**:
+6. **My Story** & **Festival Wrapped** (`/wrapped`):
+   - **Festival Wrapped** banner (also accessible from **Me**) opens a fullscreen tap/swipe Spotify-Wrapped-style story deck showing your festival persona, key stats, **Your Festival Duo!** (detected via shared `appearances` or automatic face-embedding clustering — no tagging required), **what you were doing during each festival event** (matched to organizer schedule slots or auto time-of-day chapters), AI top shot, and a canvas-generated shareable PNG summary card.
    - Buttons: **Story / Hype edit / Collage** → a sheet: photo filters (with live counts) and the music (Auto or a festival track with a ▶ 10 s preview) → **Preview photos** (✕ to remove, long-press + drag to reorder; each edit re-fits the beat and updates the length) → Create.
    - Live progress (poll every 2s) → player → share via the Web Share API (file) or download.
-7. **Me**: "Photos of me" / "Tagged in" / "Favorites" / "My uploads" tabs, leave the festival on this device.
-8. **Admin** `/admin`: create a festival (requires uploading a festival logo photo; custom codes must be 6-char `[A-Z0-9]{6}` or left blank to auto-generate), replace festival logo, show its QR, upload tracks, upload video stickers / a border frame, trigger and view the recap, see stats.
+7. **Me**: "Photos of me" / "Favorites" / "My uploads" tabs, quick **Wrapped** button, **Allow face search** toggle, leave the festival on this device.
+8. **Admin** `/admin`: create a festival (requires uploading a festival logo photo; custom codes must be 6-char `[A-Z0-9]{6}` or left blank to auto-generate), replace festival logo, show its QR, upload tracks, upload video stickers / a border frame, manage **Schedule & events (Wrapped)** (plus 1-tap sample schedule), trigger and view the recap, see stats.
 
 ---
 

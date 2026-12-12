@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import type { PlanItem, PlanOut, RenderCandidatesOut, RenderKind, RenderOut, TrackOut } from "../api/types";
 import { IconBack, IconDownload, IconPlay, IconShare, IconSparkle, IconX } from "../components/Icons";
@@ -502,12 +503,24 @@ export default function Story() {
   return (
     <div className="mx-auto max-w-lg pb-6">
       <header className="pt-safe px-4 pb-3">
-        <div className="text-xs uppercase tracking-wider text-muted">AI edits</div>
         <h1 className="text-2xl font-black">My story</h1>
-        <p className="mt-1 text-sm text-muted">Pick your photos and the festival track, then we cut it to the beat.</p>
       </header>
 
       <div className="px-4">
+        <Link
+          to="/wrapped"
+          className="mb-3 flex items-center gap-3.5 rounded-3xl border border-white/15 bg-gradient-to-r from-[#8a2be2]/35 via-[#321761]/55 to-[#ffa500]/30 p-4 backdrop-blur-md transition active:scale-[0.98]"
+        >
+          <span className="bg-festival flex size-12 shrink-0 items-center justify-center rounded-2xl shadow-lg">
+            <IconSparkle width={22} height={22} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="text-base font-black leading-tight">Festival Wrapped</div>
+            <div className="mt-0.5 text-xs text-white/75">Your duo &amp; festival moments</div>
+          </div>
+          <span className="shrink-0 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold text-white">Open →</span>
+        </Link>
+
         <div className="grid grid-cols-3 gap-2.5">
           {PRESETS.map((p) => {
             const isRunning = myRenders.some(

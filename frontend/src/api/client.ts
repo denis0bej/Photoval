@@ -1,16 +1,21 @@
+import { clearVaultKey } from "./faceVault";
 import type {
+  FaceDiscoverableOut,
   FaceOut,
   FaceProbeOut,
   FaceSearchOut,
   FestivalAssetOut,
   Festival,
   FestivalCreate,
+  FestivalEventIn,
+  FestivalEventOut,
   HideMeOut,
   JoinOut,
   MediaDetail,
   MediaOut,
   MediaPage,
   Member,
+  MyFestivalOut,
   Phase,
   ProbeTarget,
   PlanOut,
@@ -20,6 +25,7 @@ import type {
   StatsOut,
   TrackOut,
   UploadOut,
+  WrappedOut,
 } from "./types";
 
 const SESSION_KEY = "pv_session";
@@ -31,30 +37,40 @@ export interface LocalFaceProfile {
   savedAt: string;
 }
 
-export function loadFaceProfile(memberId: string): LocalFaceProfile | null {
-  try {
-    const raw = localStorage.getItem(FACE_PROFILE_PREFIX + memberId);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as LocalFaceProfile;
-    return Array.isArray(parsed?.vectors) && parsed.vectors.length > 0 ? parsed : null;
-  } catch {
-    return null;
-  }
+export function faceProfileKey(member: { id: string; user_id?: string | null } | null | undefined): string {
+  return member?.user_id || member?.id || "";
 }
 
-export function saveFaceProfile(memberId: string, vectors: number[][]) {
+export function loadFaceProfile(primaryKey: string, fallbackKey?: string): LocalFaceProfile | null {
+  for (const key of [primaryKey, fallbackKey]) {
+    if (!key) continue;
+    try {
+      const raw = localStorage.getItem(FACE_PROFILE_PREFIX + key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as LocalFaceProfile;
+      if (Array.isArray(parsed?.vectors) && parsed.vectors.length > 0) return parsed;
+    } catch {
+      /* ignore */
+    }
+  }
+  return null;
+}
+
+export function saveFaceProfile(key: string, vectors: number[][]) {
+  if (!key) return;
   try {
     const profile: LocalFaceProfile = { vectors, savedAt: new Date().toISOString() };
-    localStorage.setItem(FACE_PROFILE_PREFIX + memberId, JSON.stringify(profile));
+    localStorage.setItem(FACE_PROFILE_PREFIX + key, JSON.stringify(profile));
   } catch {
     /* ignore storage quota / private mode */
   }
 }
 
-export function clearFaceProfile(memberId?: string) {
+export function clearFaceProfile(key?: string, fallbackKey?: string) {
   try {
-    if (memberId) {
-      localStorage.removeItem(FACE_PROFILE_PREFIX + memberId);
+    if (key) {
+      localStorage.removeItem(FACE_PROFILE_PREFIX + key);
+      if (fallbackKey && fallbackKey !== key) localStorage.removeItem(FACE_PROFILE_PREFIX + fallbackKey);
     } else {
       for (const k of Object.keys(localStorage)) {
         if (k.startsWith(FACE_PROFILE_PREFIX)) localStorage.removeItem(k);
@@ -88,8 +104,9 @@ export function saveSession(s: JoinOut | null) {
     if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
     else {
       localStorage.removeItem(SESSION_KEY);
-      // Leaving the festival on this device also wipes any locally stored face signature.
+      // Signing out on this device wipes any locally stored face signature and vault key.
       clearFaceProfile();
+      clearVaultKey();
     }
   } catch {
     /* private mode: session lives in memory + cookie only */
@@ -160,12 +177,22 @@ function uploadXhr<T>(path: string, form: FormData, onProgress: (p: number) => v
 
 export const api = {
   festival: (code: string) => request<Festival>(`/festivals/${encodeURIComponent(code)}`),
-  join: (code: string, nickname: string) =>
+  join: (code: string, nickname: string, password: string, mode: "signup" | "login" = "signup") =>
     request<JoinOut>(`/festivals/${encodeURIComponent(code)}/join`, {
       method: "POST",
-      body: JSON.stringify({ nickname }),
+      body: JSON.stringify({ nickname, password, mode }),
+    }),
+  login: (username: string, password: string) =>
+    request<JoinOut>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ username, password }),
     }),
   me: () => request<JoinOut>("/me"),
+  saveFaceVault: (face_vault: string | null) =>
+    request<void>("/me/face-vault", { method: "PUT", body: JSON.stringify({ face_vault }) }),
+  myFestivals: () => request<MyFestivalOut[]>("/me/festivals"),
+  switchFestival: (body: { festival_id?: string; code?: string }) =>
+    request<JoinOut>("/me/festivals/switch", { method: "POST", body: JSON.stringify(body) }),
 
   media: (opts: { phase?: Phase; cursor?: string | null; mine?: boolean } = {}) => {
     const q = new URLSearchParams();
@@ -219,6 +246,15 @@ export const api = {
     form.append("consent", "true");
     return request<HideMeOut>("/search/face/hide-me", { method: "POST", body: form });
   },
+  setFaceDiscoverable: (discoverable: boolean, vectors?: number[][]) =>
+    request<FaceDiscoverableOut>("/search/face/discoverable", {
+      method: "POST",
+      body: JSON.stringify({
+        discoverable,
+        vectors: vectors && vectors.length > 0 ? vectors : null,
+        consent: Boolean(vectors && vectors.length > 0),
+      }),
+    }),
   addAppearances: (media_ids: string[]) =>
     request<void>("/appearances", { method: "POST", body: JSON.stringify({ media_ids }) }),
   removeAppearance: (mediaId: string) => request<void>(`/appearances/${mediaId}`, { method: "DELETE" }),
@@ -229,6 +265,7 @@ export const api = {
     request<FaceOut>(`/faces/${faceId}/tag`, { method: "POST", body: JSON.stringify({ member_id: memberId }) }),
   untag: (faceId: string) => request<FaceOut>(`/faces/${faceId}/tag`, { method: "DELETE" }),
   myTagged: () => request<MediaOut[]>("/me/tagged"),
+  wrapped: () => request<WrappedOut>("/me/wrapped"),
 
   createRender: (body: RenderIn) => request<RenderOut>("/renders", { method: "POST", body: JSON.stringify(body) }),
   planRender: (body: RenderIn) => request<PlanOut>("/renders/plan", { method: "POST", body: JSON.stringify(body) }),
@@ -271,6 +308,17 @@ export const api = {
     },
     deleteAsset: (festivalId: string, assetId: string) =>
       request<void>(`/admin/festivals/${festivalId}/assets/${assetId}`, { method: "DELETE" }, true),
+    events: (festivalId: string) => request<FestivalEventOut[]>(`/admin/festivals/${festivalId}/events`, {}, true),
+    createEvent: (festivalId: string, body: FestivalEventIn) =>
+      request<FestivalEventOut>(
+        `/admin/festivals/${festivalId}/events`,
+        { method: "POST", body: JSON.stringify(body) },
+        true,
+      ),
+    seedSampleEvents: (festivalId: string) =>
+      request<FestivalEventOut[]>(`/admin/festivals/${festivalId}/events/sample`, { method: "POST" }, true),
+    deleteEvent: (festivalId: string, eventId: string) =>
+      request<void>(`/admin/festivals/${festivalId}/events/${eventId}`, { method: "DELETE" }, true),
     deleteTrack: (festivalId: string, trackId: string) =>
       request<void>(`/admin/festivals/${festivalId}/tracks/${trackId}`, { method: "DELETE" }, true),
     recap: (festivalId: string) =>

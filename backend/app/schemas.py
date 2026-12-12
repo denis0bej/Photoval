@@ -23,16 +23,43 @@ class FestivalOut(BaseModel):
 class MemberOut(BaseModel):
     id: uuid.UUID
     nickname: str
+    discoverable: bool = True
+    user_id: uuid.UUID | None = None
 
 
 class JoinIn(BaseModel):
     nickname: str = Field(min_length=1, max_length=40)
+    password: str = Field(min_length=4, max_length=128)
+    mode: Literal["signup", "login"] = "signup"
+
+
+class LoginIn(BaseModel):
+    username: str = Field(min_length=1, max_length=40)
+    password: str = Field(min_length=1, max_length=128)
 
 
 class JoinOut(BaseModel):
     token: str
     member: MemberOut
     festival: FestivalOut
+    # Client-side AES-GCM encrypted face signature backup; unreadable by server.
+    face_vault: str | None = None
+
+
+class FaceVaultIn(BaseModel):
+    face_vault: str | None = Field(default=None, max_length=65536)
+
+
+class MyFestivalOut(BaseModel):
+    festival: FestivalOut
+    member_id: uuid.UUID
+    is_current: bool
+    joined_at: datetime
+
+
+class SwitchFestivalIn(BaseModel):
+    festival_id: uuid.UUID | None = None
+    code: str | None = Field(default=None, max_length=16)
 
 
 class FaceOut(BaseModel):
@@ -115,6 +142,17 @@ class HideMeOut(BaseModel):
     hidden_faces: int
 
 
+class FaceDiscoverableIn(BaseModel):
+    discoverable: bool
+    vectors: list[list[float]] | None = Field(default=None, max_length=5)
+    consent: bool = False
+
+
+class FaceDiscoverableOut(BaseModel):
+    discoverable: bool
+    updated_faces: int
+
+
 class AppearancesIn(BaseModel):
     media_ids: list[uuid.UUID]
 
@@ -184,6 +222,67 @@ class FestivalAssetOut(BaseModel):
     id: uuid.UUID
     kind: Literal["sticker", "frame"]
     url: str
+
+
+class FestivalEventIn(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+    stage: str | None = Field(default=None, max_length=80)
+    start_at: datetime
+    end_at: datetime
+
+
+class FestivalEventOut(BaseModel):
+    id: uuid.UUID
+    title: str
+    stage: str | None = None
+    start_at: datetime
+    end_at: datetime
+
+
+class WrappedStats(BaseModel):
+    total_memories: int
+    photos_of_me: int
+    uploads: int
+    videos: int
+    favorites: int
+    tagged_by_friends: int
+    unique_friends: int
+    peak_hour: str | None = None
+
+
+class WrappedCoStar(BaseModel):
+    member: MemberOut | None = None
+    shared_count: int
+    sample_thumbs: list[str]
+    sample_media_ids: list[uuid.UUID]
+
+
+class WrappedEventActivity(BaseModel):
+    id: str
+    title: str
+    stage: str | None = None
+    start_at: datetime
+    end_at: datetime
+    is_auto: bool = False
+    photo_count: int
+    vibe_tag: str
+    summary: str
+    with_friends: list[str]
+    photos: list[MediaOut]
+
+
+class WrappedOut(BaseModel):
+    festival: FestivalOut
+    member: MemberOut
+    persona: str
+    persona_sub: str
+    stats: WrappedStats
+    top_friends: list[WrappedCoStar]
+    biggest_group_photo: MediaOut | None = None
+    biggest_group_faces: int = 0
+    best_shot: MediaOut | None = None
+    events: list[WrappedEventActivity]
+    has_custom_schedule: bool = False
 
 
 class RenderCandidatesOut(BaseModel):

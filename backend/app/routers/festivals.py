@@ -8,10 +8,10 @@ from sqlalchemy.orm import Session
 
 from app import schemas
 from app.access import member_out
-from app.auth import current_member, new_token
+from app.auth import current_member, hash_password, new_token, verify_password
 from app.config import get_settings
 from app.db import get_db
-from app.models import Festival, Member
+from app.models import DeviceSession, Festival, Member, User
 from app.streaming import stream_object
 
 router = APIRouter(tags=["festivals"])
@@ -52,17 +52,79 @@ def get_festival(code: str, db: Session = Depends(get_db)):
     return festival_out(get_festival_by_code(db, code))
 
 
+def _issue_session(db: Session, member: Member, response: Response, request: Request) -> str:
+    token, token_hash = new_token()
+    db.add(DeviceSession(member_id=member.id, token_hash=token_hash))
+    set_token_cookie(response, request, token)
+    return token
+
+
 @router.post("/festivals/{code}/join", response_model=schemas.JoinOut)
 def join(
     code: str, body: schemas.JoinIn, response: Response, request: Request, db: Session = Depends(get_db)
 ):
     f = get_festival_by_code(db, code)
-    token, token_hash = new_token()
-    m = Member(festival_id=f.id, nickname=body.nickname.strip(), token_hash=token_hash)
-    db.add(m)
+    username = body.nickname.strip()
+    if not username:
+        raise HTTPException(422, "Username is required")
+    uname_lower = username.lower()
+    existing_user = db.scalar(select(User).where(User.username_lower == uname_lower))
+
+    if body.mode == "signup":
+        if existing_user:
+            raise HTTPException(409, "Username already taken — pick another or sign in")
+        user = User(
+            username=username,
+            username_lower=uname_lower,
+            password_hash=hash_password(body.password),
+        )
+        db.add(user)
+        db.flush()
+        _, fallback_hash = new_token()
+        m = Member(festival_id=f.id, user_id=user.id, nickname=user.username, token_hash=fallback_hash)
+        db.add(m)
+        db.flush()
+    else:
+        if not existing_user or not verify_password(body.password, existing_user.password_hash):
+            raise HTTPException(401, "Wrong username or password")
+        user = existing_user
+        m = db.scalar(select(Member).where(Member.user_id == user.id, Member.festival_id == f.id))
+        if not m:
+            _, fallback_hash = new_token()
+            m = Member(festival_id=f.id, user_id=user.id, nickname=user.username, token_hash=fallback_hash)
+            db.add(m)
+            db.flush()
+
+    token = _issue_session(db, m, response, request)
     db.commit()
-    set_token_cookie(response, request, token)
-    return schemas.JoinOut(token=token, member=member_out(m), festival=festival_out(f))
+    return schemas.JoinOut(
+        token=token,
+        member=member_out(m),
+        festival=festival_out(f),
+        face_vault=user.face_vault,
+    )
+
+
+@router.post("/auth/login", response_model=schemas.JoinOut)
+def login(body: schemas.LoginIn, response: Response, request: Request, db: Session = Depends(get_db)):
+    """Sign in on another device with username + password and resume right where you left off."""
+    uname_lower = body.username.strip().lower()
+    user = db.scalar(select(User).where(User.username_lower == uname_lower))
+    if not user or not verify_password(body.password, user.password_hash):
+        raise HTTPException(401, "Wrong username or password")
+    m = db.scalar(select(Member).where(Member.user_id == user.id).order_by(Member.created_at.desc()).limit(1))
+    if not m:
+        raise HTTPException(404, "No festivals joined yet — enter a festival code first")
+    f = db.get(Festival, m.festival_id)
+    assert f is not None
+    token = _issue_session(db, m, response, request)
+    db.commit()
+    return schemas.JoinOut(
+        token=token,
+        member=member_out(m),
+        festival=festival_out(f),
+        face_vault=user.face_vault,
+    )
 
 
 @router.get("/me", response_model=schemas.JoinOut)
@@ -74,11 +136,115 @@ def me(
 ):
     """Validates the stored token and re-syncs the cookie (e.g. after switching festivals)."""
     f = db.get(Festival, member.festival_id)
+    assert f is not None
     auth = request.headers.get("authorization", "")
     token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
     if token:
         set_token_cookie(response, request, token)
-    return schemas.JoinOut(token=token, member=member_out(member), festival=festival_out(f))
+    user = db.get(User, member.user_id) if member.user_id else None
+    return schemas.JoinOut(
+        token=token,
+        member=member_out(member),
+        festival=festival_out(f),
+        face_vault=user.face_vault if user else None,
+    )
+
+
+@router.put("/me/face-vault", status_code=204)
+def update_face_vault(
+    body: schemas.FaceVaultIn,
+    member: Member = Depends(current_member),
+    db: Session = Depends(get_db),
+):
+    """Store or wipe the user's client-side AES-GCM encrypted face signature backup.
+    The server only ever sees opaque ciphertext and cannot decrypt or search it."""
+    if not member.user_id:
+        return
+    user = db.get(User, member.user_id)
+    if user:
+        user.face_vault = body.face_vault
+        db.commit()
+
+
+@router.get("/me/festivals", response_model=list[schemas.MyFestivalOut])
+def my_festivals(member: Member = Depends(current_member), db: Session = Depends(get_db)):
+    """List all festivals this user belongs to so they can switch without logging out."""
+    if member.user_id:
+        rows = db.execute(
+            select(Member, Festival)
+            .join(Festival, Festival.id == Member.festival_id)
+            .where(Member.user_id == member.user_id)
+            .order_by(Member.created_at.desc())
+        ).all()
+    else:
+        f = db.get(Festival, member.festival_id)
+        rows = [(member, f)] if f else []
+    return [
+        schemas.MyFestivalOut(
+            festival=festival_out(f),
+            member_id=m.id,
+            is_current=m.festival_id == member.festival_id,
+            joined_at=m.created_at,
+        )
+        for m, f in rows
+    ]
+
+
+@router.post("/me/festivals/switch", response_model=schemas.JoinOut)
+def switch_festival(
+    body: schemas.SwitchFestivalIn,
+    response: Response,
+    request: Request,
+    member: Member = Depends(current_member),
+    db: Session = Depends(get_db),
+):
+    """Switch active festival (or join a new one by code) while staying signed into the same account."""
+    if not body.festival_id and not (body.code and body.code.strip()):
+        raise HTTPException(422, "Provide festival_id or code")
+    f = (
+        db.get(Festival, body.festival_id)
+        if body.festival_id
+        else get_festival_by_code(db, body.code or "")
+    )
+    if not f:
+        raise HTTPException(404, "Festival not found")
+
+    if f.id == member.festival_id:
+        target = member
+    elif member.user_id:
+        target = db.scalar(select(Member).where(Member.user_id == member.user_id, Member.festival_id == f.id))
+        if not target:
+            _, fallback_hash = new_token()
+            target = Member(
+                festival_id=f.id,
+                user_id=member.user_id,
+                nickname=member.nickname,
+                token_hash=fallback_hash,
+                discoverable=member.discoverable,
+            )
+            db.add(target)
+            db.flush()
+    else:
+        # Legacy account without user_id: allow joining the new festival with same nickname
+        _, fallback_hash = new_token()
+        target = Member(
+            festival_id=f.id,
+            nickname=member.nickname,
+            token_hash=fallback_hash,
+            discoverable=member.discoverable,
+        )
+        db.add(target)
+        db.flush()
+
+    token = _issue_session(db, target, response, request)
+    db.commit()
+    user = db.get(User, target.user_id) if target.user_id else None
+    return schemas.JoinOut(
+        token=token,
+        member=member_out(target),
+        festival=festival_out(f),
+        face_vault=user.face_vault if user else None,
+    )
 
 
 @router.get("/festivals/{code}/assets/{asset_id}")
