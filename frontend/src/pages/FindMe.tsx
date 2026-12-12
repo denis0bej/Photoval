@@ -132,11 +132,11 @@ export default function FindMe() {
 
   // If the user already scanned their face on this phone, auto-check for new photos on open.
   useEffect(() => {
-    if (!memberId) return;
-    const saved = loadFaceProfile(memberId);
+    if (!profileKey && !memberId) return;
+    const saved = loadFaceProfile(profileKey, memberId);
     setProfile(saved);
     if (saved) void refreshFromProfile(saved);
-  }, [memberId, refreshFromProfile]);
+  }, [profileKey, memberId, refreshFromProfile]);
 
   /** Grab one compact JPEG frame from the live <video> element in memory (~12–18 KB). */
   const grabFrame = useCallback((maxSide = 440): Promise<Blob | null> => {
