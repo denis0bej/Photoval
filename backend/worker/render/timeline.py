@@ -4,6 +4,10 @@ Beat hierarchy (issue #21): cuts happen on *strong* beats (downbeats / beat 3 of
 transition centered on that beat; the *weak* beats inside a photo get short effects whose intensity follows
 the beat's strength. The biggest energy jump in the used part of the track is the "drop" and gets the
 strongest transition.
+
+Pacing follows the music (video review item 01): Hype holds 4 beats in quiet bars, 2 in normal ones and
+cuts on every beat for the 2 bars after the drop; Story gives its 4-beat holds to the best photos but only
+in quieter bars. Flash / glitch / RGB split are reserved for the loudest beats (top 10%).
 """
 
 from dataclasses import dataclass, field
@@ -14,10 +18,13 @@ from worker.render.select import Candidate
 
 CHAPTER_TITLES = {"pre": "Before", "during": "The Festival", "post": "After"}
 
-STORY_TRANSITIONS = ["whip", "crossfade", "zoom_through", "crossfade"]  # gentle rotation on downbeats
+STORY_TRANSITIONS = ["whip", "zoom_through"]  # loud downbeats; other story cuts crossfade
 STORY_EFFECTS = ["zoom_pulse", "exposure"]
-HYPE_TRANSITIONS = ["flash", "whip", "glitch", "zoom_through"]  # on downbeat cuts
-HYPE_EFFECTS = ["rgb_split", "shake", "exposure", "zoom_pulse", "vignette"]
+HYPE_ACCENT_TRANSITIONS = ["flash", "glitch"]  # downbeat cuts on the loudest beats (top 10%)
+HYPE_TRANSITIONS = ["whip", "zoom_through"]  # other downbeat cuts
+HYPE_ACCENT_EFFECTS = ["rgb_split"]  # the loudest inner beats
+HYPE_EFFECTS = ["shake", "exposure", "zoom_pulse", "vignette"]
+DROP_ZONE_BEATS = 8  # hype cuts on every beat for 2 bars after the drop
 
 
 @dataclass
@@ -35,6 +42,7 @@ class Segment:
     kb_seed: int = 0  # Ken Burns variation (direction alternates per segment)
     transition_in: str | None = None  # fx.TRANSITIONS key, centered on t0 (blends from the previous segment)
     transition_strength: float = 0.0
+    is_drop: bool = False  # this cut is the track's drop (gets the full-strength zoom-through)
     # beat effects inside the segment: (t from segment start, fx.EFFECTS key, strength)
     effects: list[tuple[float, str, float]] = field(default_factory=list)
     # title cards (titles.py): animation style, beat times inside the card, and the freeze-frame background
@@ -121,6 +129,21 @@ class _Grid:
         i = int(np.argmax(jumps))
         return i + window if jumps[i] > 0.2 else None
 
+    def bar_energy(self, i: int) -> float:
+        """Mean strength of the 4 beats starting at i (what a 4-beat hold from here would cover)."""
+        window = self.s[i : i + 4]
+        return float(np.mean(window)) if window else 0.0
+
+    def quantile(self, q: float, upto: int) -> float:
+        """Quantile of single-beat strengths (for accents)."""
+        window = self.s[: max(1, upto)]
+        return float(np.quantile(window, q)) if window else 1.0
+
+    def bar_quantile(self, q: float, upto: int) -> float:
+        """Quantile of bar energies (4-beat means, on beat 1 and 3), to compare with bar_energy()."""
+        bars = [self.bar_energy(i) for i in range(0, max(2, upto - 3), 2)]
+        return float(np.quantile(bars, q)) if bars else 1.0
+
     def inner_effects(
         self,
         i0: int,
@@ -188,6 +211,57 @@ def finish_titles(segs: list[Segment]) -> None:
         seg.transition_in, seg.transition_strength = STYLE_TRANSITION_IN.get(seg.style), 0.8
 
 
+def _choose_holds(
+    order: list[Candidate | None], g: "_Grid", bl: float, budget: int, quiet: float, calm: float
+) -> set:
+    """Which photos get a 4-beat hold (Story "middle option"). Dynamic programme over the playback order:
+    a photo's start beat is its base position + 2 x (holds before it). Each hold is worth 1 + its score,
+    minus 0.5 if its bar is louder than the median (`quiet`); never in the loudest quarter (> `calm`).
+    So: as many holds as the budget allows (video length), on the best photos, preferably in quiet bars."""
+    base, i = [], 0
+    for e in order:
+        base.append(i)
+        i += 4 if e is None else _clip_beats(e, bl, 2, 8) if e.kind == "video" else 2
+    neg = float("-inf")
+    best = [0.0] + [neg] * budget  # best[h] = value with h holds so far
+    choice: list[list[bool]] = []  # choice[j][h] = element j held, given h holds after it
+    for j, e in enumerate(order):
+        new, held = best[:], [False] * (budget + 1)
+        if e is not None and e.kind != "video":
+            for h in range(1, budget + 1):
+                if best[h - 1] == neg:
+                    continue
+                energy = g.bar_energy(base[j] + 2 * (h - 1))
+                if energy > calm:
+                    continue
+                v = best[h - 1] + 1 + e.adjusted - (0.5 if energy > quiet else 0.0)
+                if v > new[h]:
+                    new[h], held[h] = v, True
+        best = new
+        choice.append(held)
+    h = max(range(budget + 1), key=lambda k: best[k])
+    holds: set = set()
+    for j in range(len(order) - 1, -1, -1):  # walk back through the choices
+        if h > 0 and choice[j][h]:
+            holds.add(order[j].id)
+            h -= 1
+    return holds
+
+
+def _ensure_drop(segs: list[Segment], g: "_Grid", drop: int | None) -> None:
+    """The drop must hit a real cut. If it fell on a title card (or the photo a card hands over to, which has
+    no cut), give the full-strength zoom-through to the first cut at or after the drop."""
+    if drop is None or any(s.is_drop and s.transition_in for s in segs):
+        return
+    for s in segs:  # a card or hand-over may have cleared the drop's transition: forget the stale flag
+        s.is_drop = False
+    t_drop = g.t[drop] - 1e-3
+    for s in segs:
+        if s.kind != "title" and s.t0 >= t_drop and s.transition_in is not None:
+            s.transition_in, s.transition_strength, s.punch, s.is_drop = "zoom_through", 1.0, False, True
+            return
+
+
 def build_story(
     chapters: dict[str, list[Candidate]],
     beats: list[float],
@@ -209,10 +283,19 @@ def build_story(
     title_beats = 4 + 4 + 4 * len(phases)  # intro + outro + chapter cards
     # each photo gets 2 or 4 beats so cuts always fall on beat 1 or 3 of the bar; mix them to hit the target
     # length, and give the 4-beat holds to the best-scoring photos (hero shots linger)
-    photos = [c for p in phases for c in chapters[p] if c.kind != "video"]
-    spare = (target_beats - title_beats - 2 * n_items) // 2
-    long_ids = {c.id for c in sorted(photos, key=lambda c: -c.adjusted)[: max(0, min(len(photos), spare))]}
-    drop = g.drop_index(min(len(g.t) - 1, target_beats))
+    upto = min(len(g.t) - 1, target_beats)
+    quiet = g.bar_quantile(0.5, upto)  # bar energy at or below the median = a quieter bar
+    loud = g.quantile(0.75, upto)
+    drop = g.drop_index(upto)
+    # "middle option": 4-beat holds go to the best photos, but only where they land in a quieter bar.
+    # Walk the photos best-first; a hold is kept only if that photo's bar is quiet. The budget (`spare`)
+    # keeps the length near the target; everything else gets 2 beats (cuts stay on beat 1 or 3).
+    order: list[Candidate | None] = [None]  # None = a 4-beat title card
+    for p in phases:
+        order += [None, *chapters[p]]
+    spare = max(0, (target_beats - title_beats - 2 * n_items) // 2)
+
+    holds = _choose_holds(order, g, bl, spare, quiet, g.bar_quantile(0.75, upto))
 
     segs: list[Segment] = []
 
@@ -226,8 +309,8 @@ def build_story(
         if kind != "title" and segs and segs[-1].kind != "title":
             strength = g.s[i0]
             if drop is not None and i0 <= drop < i1:
-                seg.transition_in, seg.transition_strength = "zoom_through", 1.0
-            elif g.down[i0]:
+                seg.transition_in, seg.transition_strength, seg.is_drop = "zoom_through", 1.0, True
+            elif g.down[i0] and strength >= loud:
                 seg.transition_in = STORY_TRANSITIONS[len(segs) % len(STORY_TRANSITIONS)]
                 seg.transition_strength = strength
             else:
@@ -242,12 +325,13 @@ def build_story(
         if not add("title", 4, text=CHAPTER_TITLES[p], sub=title, style=titles_style(p)):
             break
         for item in chapters[p]:
-            k = _clip_beats(item, bl, 2, 8) if item.kind == "video" else 4 if item.id in long_ids else 2
+            k = _clip_beats(item, bl, 2, 8) if item.kind == "video" else 4 if item.id in holds else 2
             if not g.can(k + 4):  # always keep room for the outro
                 break
             add(item.kind, k, item=item)
     add("title", 4, text="Photoval", sub=title, style="burst")
     finish_titles(segs)
+    _ensure_drop(segs, g, drop)
     return Timeline(audio_start, segs)
 
 
@@ -265,12 +349,25 @@ def build_hype(
     if len(g.t) < 4:
         return Timeline(audio_start, [])
     max_beats = int(target / g.beat_len)
+    upto = min(len(g.t) - 1, max_beats + 8)
     drop = g.drop_index(min(len(g.t) - 1, max_beats))
+    quiet = g.bar_quantile(0.35, upto)  # bar energy strictly below this = a quiet bar (flat energy: none)
+    top = g.quantile(0.90, upto)  # the loudest 10% of beats get the accents
     segs: list[Segment] = []
     used = 0
     for item in items:
-        # cut every 2 beats (beat 1 and 3 of the bar = the strong ones); the beat in between gets an effect
-        k = min(_clip_beats(item, g.beat_len, 2, 4), 4) if item.kind == "video" else 2
+        i = g.i
+        in_drop_zone = drop is not None and drop <= i < drop + DROP_ZONE_BEATS
+        if item.kind == "video":
+            k = min(_clip_beats(item, g.beat_len, 2, 4), 4)
+        elif in_drop_zone or i % 2:  # every beat after the drop; after it, one beat to get back on 1 / 3
+            k = 1
+        elif drop is not None and i < drop < i + 2:
+            k = drop - i  # land the cut exactly on the drop
+        elif i % 4 == 0 and g.bar_energy(i) < quiet and used + 4 <= max_beats - 2:
+            k = 4  # quiet bar: hold the whole bar
+        else:
+            k = 2
         if used + k > max_beats - 2 or not g.can(k + 2):
             break
         i0, i1 = g.take(k)
@@ -278,15 +375,21 @@ def build_hype(
         seg = Segment(item.kind, g.t[i0], g.t[i1], item=item, kb_seed=len(segs))
         if segs:
             if drop is not None and i0 <= drop < i1:
-                seg.transition_in, seg.transition_strength = "zoom_through", 1.0
-            elif g.down[i0]:
-                seg.transition_in = HYPE_TRANSITIONS[(len(segs) // 2) % len(HYPE_TRANSITIONS)]
+                seg.transition_in, seg.transition_strength, seg.is_drop = "zoom_through", 1.0, True
+            elif g.down[i0] and g.s[i0] >= top:
+                seg.transition_in = HYPE_ACCENT_TRANSITIONS[len(segs) % len(HYPE_ACCENT_TRANSITIONS)]
+                seg.transition_strength = max(0.6, g.s[i0])
+            elif g.down[i0] and not in_drop_zone:
+                seg.transition_in = HYPE_TRANSITIONS[len(segs) % len(HYPE_TRANSITIONS)]
                 seg.transition_strength = max(0.6, g.s[i0])
             else:
-                seg.punch = True  # hard cut + zoom bump on beat 3: contrast with the downbeat transitions
+                seg.punch = True  # hard cut + zoom bump (beat-3 cuts and the fast cuts after the drop)
         else:
             seg.punch = True
-        seg.effects = g.inner_effects(i0, i1, HYPE_EFFECTS, 0.0, 1.0, rot=len(segs), floor=0.35)
+        seg.effects = [
+            (t, HYPE_ACCENT_EFFECTS[0] if g.s[i0 + round(t / g.beat_len)] >= top else kind, st)
+            for t, kind, st in g.inner_effects(i0, i1, HYPE_EFFECTS, 0.0, 1.0, rot=len(segs), floor=0.35)
+        ]
         segs.append(seg)
     if g.can(2):
         i0, i1 = g.take(2)
@@ -302,4 +405,5 @@ def build_hype(
             )
         )
     finish_titles(segs)
+    _ensure_drop(segs, g, drop)
     return Timeline(audio_start, segs)
