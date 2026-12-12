@@ -125,6 +125,26 @@ class TagIn(BaseModel):
 
 class RenderIn(BaseModel):
     kind: Literal["story", "hype", "collage"]
+    track_id: uuid.UUID | None = None  # None = Auto (a festival track long enough for the video)
+    with_me: bool = False  # only photos I'm in ("Photos of me")
+    by_me: bool = False  # only photos I uploaded
+    # the user's own ordered selection from the preview (None = let the AI pick)
+    media_ids: list[uuid.UUID] | None = Field(default=None, max_length=60)
+
+
+class PlanItem(BaseModel):
+    media: "MediaOut"
+    chapter: Phase | None  # story: which chapter the photo plays in
+
+
+class PlanOut(BaseModel):
+    """Preview of a video before rendering: exactly the media that will be used, in order."""
+
+    kind: RenderKind
+    items: list[PlanItem]
+    track: "TrackOut | None"
+    seconds: float | None  # video length with this selection and track
+    available: int  # media matching the filters (what the AI picked from)
 
 
 class RenderOut(BaseModel):
@@ -135,6 +155,9 @@ class RenderOut(BaseModel):
     url: str | None
     error: str | None
     created_at: datetime
+    track_title: str | None = None
+    with_me: bool = False
+    by_me: bool = False
 
 
 # ---- admin ----
@@ -154,6 +177,21 @@ class TrackOut(BaseModel):
     status: str
     bpm: float | None
     duration: float | None
+    preview_start: float | None = None  # where a 10 s preview should start (the energetic part)
+
+
+class FestivalAssetOut(BaseModel):
+    id: uuid.UUID
+    kind: Literal["sticker", "frame"]
+    url: str
+
+
+class RenderCandidatesOut(BaseModel):
+    """How many ready photos/clips each filter combination would give the AI to pick from."""
+
+    count: int
+    photos_of_me: int
+    my_uploads: int
 
 
 class StatsOut(BaseModel):

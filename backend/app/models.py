@@ -148,6 +148,17 @@ class Track(Base):
     created_at: Mapped[datetime] = _created()
 
 
+class FestivalAsset(Base):
+    """Organizer-uploaded video decorations: transparent PNG stickers, or a full-frame border (frame)."""
+
+    __tablename__ = "festival_assets"
+    id: Mapped[uuid.UUID] = _uuid()
+    festival_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("festivals.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(8))  # sticker | frame
+    key: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = _created()
+
+
 class Render(Base):
     __tablename__ = "renders"
     id: Mapped[uuid.UUID] = _uuid()
@@ -164,4 +175,14 @@ class Render(Base):
     created_at: Mapped[datetime] = _created()
 
 
-__all__ = ["Festival", "Member", "Media", "Face", "Appearance", "Favorite", "Track", "Render"]
+__all__ = [
+    "Festival",
+    "Member",
+    "Media",
+    "Face",
+    "Appearance",
+    "Favorite",
+    "Track",
+    "FestivalAsset",
+    "Render",
+]

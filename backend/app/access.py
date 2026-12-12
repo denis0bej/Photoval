@@ -8,7 +8,7 @@ from sqlalchemy import ColumnElement, and_, or_, select
 from sqlalchemy.orm import Session
 
 from app import schemas
-from app.models import Face, Favorite, Media, Member, Render
+from app.models import Appearance, Face, Favorite, Media, Member, Render
 
 
 def visible_media(member: Member) -> ColumnElement[bool]:
@@ -16,6 +16,23 @@ def visible_media(member: Member) -> ColumnElement[bool]:
         Media.festival_id == member.festival_id,
         or_(Media.is_private.is_(False), Media.uploader_id == member.id),
     )
+
+
+def personal_media(member_id: uuid.UUID, with_me: bool = False, by_me: bool = False) -> ColumnElement[bool]:
+    """Media a personal video may use. Shared by the API (counts) and the worker (selection).
+    no filter = my uploads + Photos of me · with_me = Photos of me · by_me = my uploads · both = intersection.
+    Privacy: someone else's private media is never included."""
+    in_me = Media.id.in_(select(Appearance.media_id).where(Appearance.member_id == member_id))
+    uploaded = Media.uploader_id == member_id
+    if with_me and by_me:
+        cond = and_(in_me, uploaded)
+    elif with_me:
+        cond = in_me
+    elif by_me:
+        cond = uploaded
+    else:
+        cond = or_(uploaded, in_me)
+    return and_(cond, or_(Media.is_private.is_(False), uploaded))
 
 
 def get_visible_media(db: Session, media_id: uuid.UUID, member: Member) -> Media:
@@ -94,4 +111,7 @@ def render_out(r: Render) -> schemas.RenderOut:
         url=f"/api/renders/{r.id}/file" if r.status == "done" and r.output_key else None,
         error=r.error,
         created_at=r.created_at,
+        track_title=(r.params or {}).get("track_title"),
+        with_me=bool((r.params or {}).get("with_me")),
+        by_me=bool((r.params or {}).get("by_me")),
     )

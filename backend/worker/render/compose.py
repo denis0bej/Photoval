@@ -44,8 +44,10 @@ def font(size: int) -> ImageFont.FreeTypeFont:
 # ---------- composition ----------
 
 
-FACE_CROP_ASPECT = 4 / 5  # landscape photos with faces are trimmed to this (but always keep every face)
-NO_FACE_CROP_ASPECT = 1.0  # gentler for scenery / stage shots
+# Wide photos are trimmed towards 9:16 before going on the blurred background (decision: "blur, but crop a
+# bit"): photos with faces to 0.7 (every face is always kept), scenery/stage shots more gently to 0.85.
+FACE_CROP_ASPECT = 0.7
+NO_FACE_CROP_ASPECT = 0.85
 
 
 def smart_crop_box(
@@ -79,9 +81,41 @@ def _layout(
     _, _, cw, ch = crop
     target, aspect = out_w / out_h, cw / ch
     cover = abs(aspect - target) / target < 0.18
+    if cover and smart and face_boxes:
+        offsets = _face_cover_offsets(iw, ih, out_w, out_h, crop, face_boxes)
+        if offsets is not None:
+            s, ox, oy = offsets
+            return crop, True, s, ox, oy
+        cover = False  # the faces can't all fit a 9:16 window: show the whole photo on the blurred background
     s = max(out_w / cw, out_h / ch) if cover else min(out_w / cw, out_h / ch)
     fw, fh = (math.ceil(cw * s), math.ceil(ch * s)) if cover else (int(cw * s), int(ch * s))
     return crop, cover, s, (out_w - fw) // 2, (out_h - fh) // 2
+
+
+def _face_cover_offsets(
+    iw: int, ih: int, out_w: int, out_h: int, crop: tuple[int, int, int, int], face_boxes: list[list[float]]
+) -> tuple[float, int, int] | None:
+    """Cover crop centred on the size-weighted face centre (clamped to the image) instead of the image centre.
+    None if the faces (with a small margin) don't all fit inside the 9:16 window."""
+    x, y, cw, ch = crop
+    s = max(out_w / cw, out_h / ch)
+    fw, fh = math.ceil(cw * s), math.ceil(ch * s)
+
+    def px(v: float, size: int, off: int) -> float:  # normalized image coord -> scaled crop pixels
+        return (v * size - off) * s
+
+    wts = [max(1e-6, (b[2] - b[0]) * (b[3] - b[1])) for b in face_boxes]
+    cx = sum(px((b[0] + b[2]) / 2, iw, x) * w for b, w in zip(face_boxes, wts, strict=True)) / sum(wts)
+    cy = sum(px((b[1] + b[3]) / 2, ih, y) * w for b, w in zip(face_boxes, wts, strict=True)) / sum(wts)
+    ox = int(round(min(0, max(out_w - fw, out_w / 2 - cx))))
+    oy = int(round(min(0, max(out_h - fh, out_h / 2 - cy))))
+    margin = 0.03 * out_w
+    for b in face_boxes:
+        if px(b[0], iw, x) + ox < -margin or px(b[2], iw, x) + ox > out_w + margin:
+            return None
+        if px(b[1], ih, y) + oy < -margin or px(b[3], ih, y) + oy > out_h + margin:
+            return None
+    return s, ox, oy
 
 
 def compose(
@@ -146,6 +180,14 @@ def title_card(text: str, sub: str = "") -> np.ndarray:
 # ---------- motion ----------
 
 
+def photo_motion() -> float:
+    """Ken Burns strength for photos (PHOTO_MOTION; 0 = photos hold still, 0.10 = the old slow slide).
+    Photo segments and title-card freeze frames must use the same value so card hand-overs stay seamless."""
+    from app.config import get_settings
+
+    return get_settings().photo_motion
+
+
 def _ease(p: float) -> float:
     return 0.5 - 0.5 * math.cos(math.pi * min(1.0, max(0.0, p)))
 
@@ -198,7 +240,7 @@ def _segment_fx(frame: np.ndarray, seg: Segment, t: float, seed: int) -> np.ndar
     for bt, kind, strength in seg.effects:
         e = fx.envelope(t - bt, strength)
         if e > 0.01:
-            frame = fx.EFFECTS[kind](frame, e, seed + int(bt * 100))
+            frame = fx.EFFECTS[kind](frame, e, seed + int(bt * 100), t - bt)
     alpha_black = 0.0
     if seg.fade_in and t < 0.35:
         alpha_black = 1 - t / 0.35
@@ -254,7 +296,7 @@ class _TitleSource:
         if seg.bg_item is not None and seg.bg_item.id in stills:
             still, focus = stills[seg.bg_item.id]
             # exactly the frame the photo's own segment starts (or ends) with -> seamless hand-over
-            bg = ken_burns(still, seg.bg_p, seg.bg_seed, 1.0, 0.10, focus)
+            bg = ken_burns(still, seg.bg_p, seg.bg_seed, 1.0, photo_motion(), focus)
         if bg is None:
             bg = title_card("", "")  # no photo available: the dark gradient
         beats = seg.beat_times or [i * seg.duration / 4 for i in range(4)]
@@ -277,11 +319,11 @@ def _source(seg: Segment, stills: dict, videos: dict, index: int = 0):
         return _VideoSource(seg, videos[seg.item.id])
     if seg.item and seg.item.id in stills:
         still, focus = stills[seg.item.id]
-        return _StillSource(seg, still, focus, 0.10)
+        return _StillSource(seg, still, focus, photo_motion())
     return _BlackSource()  # missing asset: keep timing (audio sync)
 
 
-def frames(tl: Timeline, stills: dict, videos: dict) -> Iterator[np.ndarray]:
+def frames(tl: Timeline, stills: dict, videos: dict, finish=None) -> Iterator[np.ndarray]:
     """Every output frame in order. Transitions blend the neighbouring segments in a window centered on the
     cut frame, so the total frame count (and audio sync) is exactly round(duration * FPS)."""
     segs = tl.segments
@@ -329,7 +371,7 @@ def frames(tl: Timeline, stills: dict, videos: dict) -> Iterator[np.ndarray]:
                 p = (fi - (f0[j] - h) + 0.5) / (2 * h)
                 a, b = (look(j - 1, fi), frame) if j == i else (frame, look(j, fi))
                 frame = fx.TRANSITIONS[segs[j].transition_in](a, b, p, segs[j].transition_strength, j)
-            yield frame
+            yield finish(frame, fi) if finish else frame
     finally:
         for s in sources.values():
             if isinstance(s, _VideoSource):
@@ -343,6 +385,7 @@ def render(
     track: Path,
     out: Path,
     on_progress: Callable[[float], None] = lambda p: None,
+    finish=None,  # per-frame (frame, index) -> frame, e.g. decor.Decor.finish (border + light sweeps)
 ) -> None:
     total = round(tl.duration * FPS)
     if total <= 0:
@@ -391,7 +434,7 @@ def render(
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=err)
         written = 0
         try:
-            for frame in frames(tl, stills, videos):
+            for frame in frames(tl, stills, videos, finish):
                 proc.stdin.write(frame.tobytes())
                 written += 1
                 if written % 30 == 0:
@@ -405,6 +448,30 @@ def render(
             err.seek(0)
             raise RuntimeError(f"ffmpeg encode failed: {err.read().decode(errors='replace')[-800:]}")
     on_progress(1.0)
+
+
+def still_geometry(
+    data_bgr: np.ndarray, face_boxes: list[list[float]] | None
+) -> tuple[tuple[int, int, int, int], list[tuple[float, float, float, float]]]:
+    """Where the visible photo sits inside its still (x, y, w, h) and the face rects in still pixels, so
+    stickers can be placed on the photo and away from faces (decor.py)."""
+    out_w, out_h = int(W * STILL_SCALE), int(H * STILL_SCALE)
+    ih, iw = data_bgr.shape[:2]
+    (x, y, cw, ch), cover, s, ox, oy = _layout(iw, ih, out_w, out_h, face_boxes, True)
+    if cover:
+        photo = (0, 0, out_w, out_h)
+    else:
+        photo = (ox, oy, int(cw * s), int(ch * s))
+    faces = [
+        (
+            (b[0] * iw - x) * s + ox,
+            (b[1] * ih - y) * s + oy,
+            (b[2] * iw - x) * s + ox,
+            (b[3] * ih - y) * s + oy,
+        )
+        for b in face_boxes or []
+    ]
+    return photo, faces
 
 
 def load_still(
