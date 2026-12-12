@@ -133,3 +133,21 @@ def test_story_hits_target_length_with_hero_shots_holding_longer():
     segs = {s.item.id: s for s in tl.segments if s.item}
     long = [c for c in items if abs(segs[c.id].duration - 4 * beat) < 1e-3]
     assert long and min(c.score for c in long) > max(c.score for c in items if c not in long) - 1e-9
+
+
+def test_shake_oscillates_while_it_decays():
+    """Offsets change sign across consecutive frames (it used to move one way and fade: a single jolt)."""
+    dot = np.zeros((H, W, 3), np.uint8)
+    dot[H // 2 - 4 : H // 2 + 4, W // 2 - 4 : W // 2 + 4] = 255
+
+    def centre(f):
+        ys, xs = np.nonzero(f[:, :, 0] > 128)
+        return xs.mean() - W / 2, ys.mean() - H / 2
+
+    xs = []
+    for k in range(10):
+        dt = k / 30
+        xs.append(centre(fx.shake(dot, fx.envelope(dt, 1.0), 3, dt))[0])
+    signs = {np.sign(round(x, 1)) for x in xs if abs(x) > 0.3}
+    assert signs == {-1.0, 1.0}
+    assert np.array_equal(fx.shake(dot, 0.0, 3, 0.2), fx._shift(fx._scale(dot, 1.0), 0.0, 0.0))
