@@ -98,7 +98,7 @@ backend/
     tasks.py (actors) check_gpu.py ffmpeg_tools.py
     ingest/   pipeline.py images.py phase.py
     vision/   runtime.py faces.py (SCRFD+ArcFace ONNX)  clip.py (OpenCLIP ViT-L-14 + LAION aesthetic)  quality.py  scoring.py
-    render/   beats.py (librosa)  select.py  timeline.py  compose.py (frame pipe → ffmpeg)  fx.py (transitions + beat effects)  collage.py  job.py
+    render/   beats.py (librosa)  select.py  timeline.py  compose.py (frame pipe → ffmpeg)  fx.py (transitions + beat effects)  titles.py (animated title cards)  collage.py  job.py
   alembic/                DB migrations
   scripts/seed.py         bulk import a folder into a festival
   scripts/face_report.py  face-match quality report (per-person matches, threshold gap, identities.jpg)
@@ -165,8 +165,16 @@ frontend/
    - **Beat hierarchy** (issue #21, `render/fx.py`): cuts only fall on **strong beats** (beat 1 or 3 of the bar) and carry a **transition centered on the beat** (whip-pan, zoom-through, flash, glitch, crossfade), so its visual hit lands exactly on the beat and the frame count is unchanged. The **weak beats** inside a photo get short **effects** (zoom pulse, exposure pulse, shake, RGB split, vignette) whose intensity follows the beat strength. The biggest energy jump in the used part of the track is the **drop** and gets a full-strength zoom-through.
    - Ken Burns moves **towards the faces** (push in / pull back from the size-weighted face center); without faces it alternates push-in, pan and pull-back.
    - Tracks are picked among those long enough for the video (else the longest).
+   - **Title cards** (`render/titles.py`): each card has its own animated, beat-aware style and covers only part of the screen, over a dimmed freeze-frame of the photo that follows it:
+     - intro **slab** (angled colour bands with the festival name and dates),
+     - **Before** = **ticket** that drops in tilted and flies off,
+     - **The Festival** = **neon** letters typed on the beat with a glitch exit,
+     - **After** = **polaroid** of the chapter's first photo,
+     - outro = **burst** (logo, rotating rays, confetti) over the last photo.
+
+     The card's background is exactly that photo's first frame, so when the card leaves, the photo continues without a cut. The cut *into* a card uses a matching transition (whip into the ticket, glitch into neon, zoom-through into the polaroid).
    - **Story**:
-     - Chapter title cards ("Before" / "The Festival" / "After").
+     - Intro card, a card per chapter, and the outro card.
      - Each photo gets 2 or 4 beats (the best-scoring photos get the 4-beat holds) to hit ~50s. Gentle transitions (whip / zoom-through on downbeats, crossfades otherwise), light effects only on strong inner beats.
    - **Hype**:
      - Festival phase only.

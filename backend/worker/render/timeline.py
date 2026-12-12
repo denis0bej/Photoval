@@ -35,9 +35,14 @@ class Segment:
     kb_seed: int = 0  # Ken Burns variation (direction alternates per segment)
     transition_in: str | None = None  # fx.TRANSITIONS key, centered on t0 (blends from the previous segment)
     transition_strength: float = 0.0
-    effects: list[tuple[float, str, float]] = field(
-        default_factory=list
-    )  # (t from segment start, kind, strength)
+    # beat effects inside the segment: (t from segment start, fx.EFFECTS key, strength)
+    effects: list[tuple[float, str, float]] = field(default_factory=list)
+    # title cards (titles.py): animation style, beat times inside the card, and the freeze-frame background
+    style: str = ""
+    beat_times: list[float] = field(default_factory=list)
+    bg_item: Candidate | None = None  # photo shown (frozen, dimmed) behind the card
+    bg_seed: int = 0  # Ken Burns seed of that photo's own segment, so the freeze matches it exactly
+    bg_p: float = 0.0  # 0 = the photo's first frame (it follows the card), 1 = its last (it precedes it)
 
     @property
     def duration(self) -> float:
@@ -143,6 +148,46 @@ def _clip_beats(item: Candidate, beat_len: float, lo: int, hi: int) -> int:
     return k + (k % 2)
 
 
+def titles_style(phase: str) -> str:
+    from worker.render.titles import CHAPTER_STYLES
+
+    return CHAPTER_STYLES.get(phase, "slab")
+
+
+def finish_titles(segs: list[Segment]) -> None:
+    """Wire title cards into their neighbours:
+    - background = the photo that follows the card, frozen at its first frame (for the outro: the photo before
+      it, at its last frame), so the card hands over to / takes over from that photo without a cut;
+    - the photo right after a card starts with no transition (it *is* the card's background coming alive);
+    - the cut *into* a card gets the style's own transition (whip into the ticket, glitch into neon, ...)."""
+    from worker.render.titles import STYLE_TRANSITION_IN
+
+    def photo_after(i: int) -> int | None:
+        j = i + 1
+        while j < len(segs) and segs[j].kind == "title":
+            j += 1
+        return j if j < len(segs) and segs[j].kind == "photo" else None
+
+    for i, seg in enumerate(segs):
+        if seg.kind != "title":
+            continue
+        is_outro = i == len(segs) - 1 and i > 0
+        if is_outro:
+            j = i - 1 if segs[i - 1].kind == "photo" else None
+        else:
+            j = photo_after(i)
+        if j is not None:
+            seg.bg_item, seg.bg_seed, seg.bg_p = segs[j].item, segs[j].kb_seed, 1.0 if is_outro else 0.0
+            if not is_outro and j == i + 1:
+                segs[j].transition_in, segs[j].transition_strength = None, 0.0
+        prev = segs[i - 1] if i > 0 else None
+        if prev is None or (is_outro and j == i - 1):
+            continue  # video start, or the outro takes over the last photo itself: no cut
+        if prev.kind == "title" and prev.bg_item is seg.bg_item:
+            continue  # two cards on the same frozen photo: the new card just animates in
+        seg.transition_in, seg.transition_strength = STYLE_TRANSITION_IN.get(seg.style), 0.8
+
+
 def build_story(
     chapters: dict[str, list[Candidate]],
     beats: list[float],
@@ -176,6 +221,8 @@ def build_story(
             return False
         i0, i1 = g.take(k)
         seg = Segment(kind, g.t[i0], g.t[i1], kb_seed=len(segs), **kw)
+        if kind == "title":
+            seg.beat_times = [round(g.t[j] - g.t[i0], 4) for j in range(i0, i1)]
         if kind != "title" and segs and segs[-1].kind != "title":
             strength = g.s[i0]
             if drop is not None and i0 <= drop < i1:
@@ -185,25 +232,22 @@ def build_story(
                 seg.transition_strength = strength
             else:
                 seg.transition_in, seg.transition_strength = "crossfade", strength
-        elif kind != "title":  # first photo after a chapter card
-            seg.transition_in, seg.transition_strength = "crossfade", 0.5
         if kind == "photo":
             seg.effects = g.inner_effects(i0, i1, STORY_EFFECTS, min_strength=0.55, scale=0.6, rot=len(segs))
         segs.append(seg)
         return True
 
-    add("title", 4, text=title, sub=subtitle, fade_in=True)
+    add("title", 4, text=title, sub=subtitle, fade_in=True, style="slab")
     for p in phases:
-        if not add("title", 4, text=CHAPTER_TITLES[p], sub="", fade_in=True):
+        if not add("title", 4, text=CHAPTER_TITLES[p], sub=title, style=titles_style(p)):
             break
         for item in chapters[p]:
             k = _clip_beats(item, bl, 2, 8) if item.kind == "video" else 4 if item.id in long_ids else 2
             if not g.can(k + 4):  # always keep room for the outro
                 break
             add(item.kind, k, item=item)
-        if segs:
-            segs[-1].fade_out = True
-    add("title", 4, text="Photoval", sub=title, fade_in=True, fade_out=True)
+    add("title", 4, text="Photoval", sub=title, style="burst")
+    finish_titles(segs)
     return Timeline(audio_start, segs)
 
 
@@ -253,9 +297,9 @@ def build_hype(
                 g.t[i1],
                 text="Photoval",
                 sub=title,
-                fade_out=True,
-                transition_in="flash",
-                transition_strength=1.0,
+                style="burst",
+                beat_times=[round(g.t[j] - g.t[i0], 4) for j in range(i0, i1)],
             )
         )
+    finish_titles(segs)
     return Timeline(audio_start, segs)
