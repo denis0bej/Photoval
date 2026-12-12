@@ -101,6 +101,7 @@ backend/
     render/   beats.py (librosa)  select.py  timeline.py  compose.py (frame pipe → ffmpeg)  collage.py  job.py
   alembic/                DB migrations
   scripts/seed.py         bulk import a folder into a festival
+  scripts/face_report.py  face-match quality report (per-person matches, threshold gap, identities.jpg)
   tests/
 frontend/
   src/
@@ -169,7 +170,8 @@ frontend/
    - **Collage**: Pillow 3×3 grid of the top 9 with festival branding (1080×1920 PNG).
    - Progress is written to `renders.progress`, and the frontend polls it.
 
-Tunable thresholds (put them in `config.py`, not inline): face match cosine similarity **≈ 0.40** (tune on real data), dedupe **0.92**.
+Tunable thresholds (put them in `config.py`, not inline): face match cosine similarity **0.40**, dedupe **0.92**.
+The face threshold was validated on the 152-item seed set (397 faces): true matches scored 0.43–0.98 and the closest non-matches 0.16–0.37, so 0.40 sits in the gap. Re-check with `python scripts/face_report.py --festival <CODE>` after adding photos, before changing it.
 
 ---
 
@@ -395,22 +397,22 @@ Tick these as features land on `main`.
 - [x] Join with festival code → token
 - [x] Upload (photos) → object storage → ingest job
 - [x] Ingest: thumbnails, EXIF, phase
-- [ ] Faces detected + embeddings stored (pipeline runs; still needs a test with real faces)
+- [x] Faces detected + embeddings stored (397 faces on the seed set, incl. crowds and an iPhone .mov)
 - [x] CLIP embedding + quality score
 - [ ] Gallery with phase tabs
-- [ ] Find me (face search with consent) + "add to my photos"
+- [x] Find me (face search with consent) + "add to my photos" (API verified, 0.4–0.7 s per search; UI not yet tested on a phone)
 - [ ] Hide me opt-out
 - [x] Beat detection on track upload
 - [x] Selection (score + dedupe + MMR)
 - [x] Story video render
 - [x] Hype edit render
 - [x] Collage image
-- [ ] Tap-to-tag faces
+- [x] Tap-to-tag faces (API verified; UI not yet tested on a phone)
 - [ ] Admin page (festival, QR, tracks, stats)
 - [x] Festival recap
 - [x] Video uploads (proxy, frames, best segment)
 - [ ] PWA installable, icons, polish
-- [ ] Seed data loaded (150+ items)
+- [x] Seed data loaded (150+ items): festival `DEMO`, 152 items
 - [ ] Backup videos pre-rendered, pitch deck, demo rehearsed
 
 ---
