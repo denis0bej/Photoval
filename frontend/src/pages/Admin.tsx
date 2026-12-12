@@ -45,6 +45,11 @@ function CreateFestival({ onCreated }: { onCreated: (f: Festival) => void }) {
       setError("A festival logo photo is required for the ticket login animation.");
       return;
     }
+    const cleanCode = code.trim().toUpperCase();
+    if (cleanCode && !/^[A-Z0-9]{6}$/.test(cleanCode)) {
+      setError("Festival code must be exactly 6 letters/numbers (or leave blank to auto-generate).");
+      return;
+    }
     setError(null);
     setBusy(true);
     try {
@@ -52,7 +57,7 @@ function CreateFestival({ onCreated }: { onCreated: (f: Festival) => void }) {
       const f = await api.admin.createFestival(
         {
           name,
-          code: code || undefined,
+          code: cleanCode || undefined,
           start_at: new Date(start).toISOString(),
           end_at: new Date(end).toISOString(),
           timezone: tz,
@@ -94,7 +99,13 @@ function CreateFestival({ onCreated }: { onCreated: (f: Festival) => void }) {
         </label>
       </div>
       <input className={input} placeholder="Name (e.g. UNTOLD 2026)" value={name} onChange={(e) => setName(e.target.value)} required />
-      <input className={input} placeholder="Code (optional, auto-generated)" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} />
+      <input
+        className={input}
+        placeholder="Code (optional, 6 chars — auto-generated if empty)"
+        maxLength={6}
+        value={code}
+        onChange={(e) => setCode(e.target.value.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 6))}
+      />
       <label className="text-xs text-muted">
         Starts
         <input className={input} type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} required />
