@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { MediaOut, Phase } from "../api/types";
 import { MediaGrid } from "../components/MediaGrid";
+import WarpText from "../components/WarpText";
 import { Empty, ErrorNote, Spinner } from "../components/Ui";
 import { usePoll } from "../hooks/usePoll";
 import { useSession } from "../hooks/useSession";
@@ -62,7 +63,29 @@ export default function Gallery() {
     <div>
       <header className="pt-safe sticky top-0 z-30 bg-ink/90 px-4 pb-3 backdrop-blur-lg">
         <div className="text-xs uppercase tracking-wider text-muted">Gallery</div>
-        <h1 className="truncate text-2xl font-black">{session?.festival.name}</h1>
+        {session?.festival.name && (
+          <WarpText
+            text={session.festival.name}
+            warpStrength={0.08}
+            warpScale={1.7}
+            speed={0.55}
+            lens="bulge"
+            pointerInfluence={0.42}
+            pointerStrength={0.38}
+            refraction={0.018}
+            chromatic={0.35}
+            idleDrift={0.2}
+            ripple
+            clickRipple
+            intro
+            fontSize={116}
+            fontWeight={800}
+            style={{ height: "72px", minHeight: "72px" }}
+            fontFamily="inherit"
+            letterSpacing="-0.06em"
+            lineHeight={0.9}
+          />
+        )}
         <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto">
           {TABS.map((t) => (
             <button

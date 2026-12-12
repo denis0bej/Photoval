@@ -166,8 +166,21 @@ export const api = {
 
   admin: {
     festivals: () => request<Festival[]>("/admin/festivals", {}, true),
-    createFestival: (body: FestivalCreate) =>
-      request<Festival>("/admin/festivals", { method: "POST", body: JSON.stringify(body) }, true),
+    createFestival: (body: FestivalCreate, logo: File) => {
+      const form = new FormData();
+      form.append("name", body.name);
+      if (body.code) form.append("code", body.code);
+      form.append("start_at", body.start_at);
+      form.append("end_at", body.end_at);
+      form.append("timezone", body.timezone);
+      form.append("logo", logo, logo.name);
+      return request<Festival>("/admin/festivals", { method: "POST", body: form }, true);
+    },
+    uploadLogo: (festivalId: string, logo: File) => {
+      const form = new FormData();
+      form.append("logo", logo, logo.name);
+      return request<Festival>(`/admin/festivals/${festivalId}/logo`, { method: "POST", body: form }, true);
+    },
     uploadTrack: (festivalId: string, file: File, title: string) => {
       const form = new FormData();
       form.append("file", file, file.name);
