@@ -44,12 +44,14 @@ def test_story_skips_empty_chapters():
     assert [s.text for s in tl.segments if s.kind == "title"] == ["X", "The Festival", "Photoval"]
 
 
-def test_hype_one_cut_per_beat_with_flashes_on_downbeats():
+def test_hype_cuts_on_strong_beats_effects_on_weak_beats():
     tl = build_hype(items(40), BEATS, DOWN, 180, "X")
     _assert_on_grid(tl)
     photo_segs = [s for s in tl.segments if s.kind == "photo"]
-    assert all(abs(s.duration - BEAT) < 1e-3 for s in photo_segs)
-    assert any(s.flash for s in photo_segs) and all(s.punch for s in photo_segs)
+    assert all(abs(s.duration - 2 * BEAT) < 1e-3 for s in photo_segs)  # a cut every 2 beats (beat 1 and 3)
+    # downbeat cuts get a transition, beat-3 cuts a hard cut + punch
+    assert any(s.transition_in for s in photo_segs[1:]) and any(s.punch for s in photo_segs[1:])
+    assert all(len(s.effects) == 1 and abs(s.effects[0][0] - BEAT) < 1e-3 for s in photo_segs)  # weak beat
     assert tl.duration <= 18.5
 
 

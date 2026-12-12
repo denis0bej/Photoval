@@ -24,6 +24,18 @@ from worker.render.timeline import build_hype, build_story
 log = logging.getLogger(__name__)
 
 STORY_WEIGHTS = {"pre": 0.25, "during": 0.55, "post": 0.20}
+TARGET_SECONDS = {"story": 50, "recap": 60, "hype": 18, "collage": 0}
+
+
+def pick_track(tracks: list[Track], target: float, seed: str) -> Track:
+    """Random among tracks long enough for this video (the timeline starts a bit into the track and needs
+    `target` seconds after that); if none is long enough, the longest one."""
+    long_enough = [t for t in tracks if (t.duration or 0) >= target * 1.15 + 4]
+    if long_enough:
+        return random.Random(seed).choice(sorted(long_enough, key=lambda t: str(t.id)))
+    return max(tracks, key=lambda t: t.duration or 0)
+
+
 MIN_ITEMS = 3
 
 
@@ -128,7 +140,7 @@ def _run(db, r: Render, tmp: Path) -> tuple[str, str]:
     tracks = list(db.scalars(select(Track).where(Track.festival_id == f.id, Track.status == "ready")))
     if not tracks:
         raise UserFacingError("The organizer hasn't uploaded festival music yet")
-    track = random.Random(str(r.id)).choice(tracks)
+    track = pick_track(tracks, TARGET_SECONDS[r.kind], seed=str(r.id))
     dedupe = get_settings().dedupe_threshold
 
     if r.kind in ("story", "recap"):
@@ -142,13 +154,16 @@ def _run(db, r: Render, tmp: Path) -> tuple[str, str]:
             title,
             _subtitle(f),
             target=60 if r.kind == "recap" else 50,
+            strengths=track.beat_strengths,
         )
         items = [c for p in chapters.values() for c in p]
     else:  # hype: festival phase only (fall back to everything if too few)
         during = [c for c in cands if c.phase == "during"]
         pool = during if len(during) >= 6 else cands
         items = sorted(mmr_select(pool, 36, dedupe), key=lambda c: c.taken_at)
-        tl = build_hype(items, track.beats, track.downbeats, track.duration, f.name)
+        tl = build_hype(
+            items, track.beats, track.downbeats, track.duration, f.name, strengths=track.beat_strengths
+        )
     if not tl.segments:
         raise UserFacingError("Couldn't build a video from this track — try another track")
 

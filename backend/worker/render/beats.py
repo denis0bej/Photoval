@@ -15,6 +15,25 @@ from worker import ffmpeg_tools as ff
 log = logging.getLogger(__name__)
 
 
+def beat_strengths(y: np.ndarray, sr: int, onset_env: np.ndarray, beat_idx: np.ndarray) -> list[float]:
+    """0..1 per beat: how hard it hits (onset peak near the beat) and how loud the music is there (RMS),
+    so drops and big hits score high and quiet intros low. Drives transitions vs. effects (issue #21)."""
+    import librosa
+
+    n = len(onset_env)
+    onset = np.array(
+        [onset_env[max(0, i - 2) : min(n, i + 3)].max() for i in beat_idx]
+    )  # peak may sit ±2 frames off
+    rms = librosa.feature.rms(y=y)[0]
+    rms = np.array([rms[min(len(rms) - 1, i)] for i in beat_idx])
+
+    def norm(v: np.ndarray) -> np.ndarray:
+        hi = np.percentile(v, 95) if len(v) else 1.0
+        return np.clip(v / hi, 0.0, 1.0) if hi > 0 else np.zeros_like(v)
+
+    return [round(float(s), 3) for s in 0.6 * norm(onset) + 0.4 * norm(rms)]
+
+
 def analyze_beats(path: Path) -> dict:
     import librosa
 
@@ -30,10 +49,12 @@ def analyze_beats(path: Path) -> dict:
         beat_frames = librosa.time_to_frames(beats, sr=sr)
 
     # downbeats ≈ every 4th beat; choose the phase whose beats carry the most onset energy
-    strengths = onset_env[np.clip(beat_frames, 0, len(onset_env) - 1)]
+    idx = np.clip(beat_frames, 0, len(onset_env) - 1)
+    strengths = onset_env[idx]
     phase = int(np.argmax([strengths[i::4].sum() for i in range(4)]))
     downbeats = beats[phase::4]
     return {
+        "beat_strengths": beat_strengths(y, sr, onset_env, idx),
         "duration": round(duration, 3),
         "bpm": round(bpm, 2),
         "beats": [round(float(b), 3) for b in beats],
@@ -60,6 +81,7 @@ def process_track(track_id: str) -> None:
                 res["beats"],
                 res["downbeats"],
             )
+            t.beat_strengths = res["beat_strengths"]
             t.status = "ready"
             db.commit()
             log.info("track %s: %.1f bpm, %d beats", t.title, t.bpm, len(t.beats))
