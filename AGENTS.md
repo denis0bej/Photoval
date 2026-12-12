@@ -254,14 +254,13 @@ Design rules:
 - Works one-handed.
 - Dark theme by default (festival at night).
 - Visual system: Obsidian `#09090b` / Graphite `#141417`–`#1e1e23` dark palette with `#8a2be2` → `#ffa500` gradient accent, minimalist `PV` monogram app icon (`frontend/public/icon.svg`), SF Pro Display font, WebGL2 `Aurora` background, WebGL `WarpText` festival titles, and unified glass `PillNav` bottom dock with centered `+` Upload button.
-- Desktop mode: attendee pages, bottom sheets, and viewer/modal action bars center cleanly in a phone-like `max-w-lg` column over the full-bleed `Aurora` background (leaving `<640px` phone layouts untouched), and `Viewer` adds `←`/`→`/`Esc` keyboard shortcuts and desktop prev/next buttons.
+- Desktop mode: attendee pages, bottom sheets, and viewer/modal action bars center cleanly over the full-bleed `Aurora` background (`max-w-lg` for `Me` / `FindMe` / `Story` / `Upload` / `Gallery` header / sheets / modals, `max-w-5xl` multi-column Masonry for the main Gallery grid; `<640px` phone layouts stay untouched), and `Viewer` adds `←`/`→`/`Esc` keyboard shortcuts and desktop prev/next buttons.
 - Loading, empty and error states on every screen.
 
 1. **Join**: enter the 6-character code in React Bits `CodeSlots` (no submit button; auto-redirects on valid code, red error slots + warning below on invalid code) or open via QR `/f/{code}` → pick a nickname → tear the React Bits `TearTicket` pass showing the festival logo and chosen nickname on the stub (works identically via drag or click/tap; waits 1s after tear before entering).
 2. **Gallery**:
-   - Rounded frosted header (`rounded-b-[32px]`) with `WarpText` festival title and full-width spring-animated **All / Before / During / After** phase tabs.
-   - Masonry grid with infinite scroll.
-   - Video tiles autoplay muted.
+   - Rounded frosted header (`rounded-b-[32px]`, centered `max-w-lg`) with `WarpText` festival title and full-width spring-animated **All / Before / During / After** phase tabs.
+   - React Bits spring-animated `Masonry` grid (`Masonry.tsx` / `Masonry.css`, original colors and original `w`/`h` aspect ratios, blur-to-focus scroll reveal, hover zoom + captions and drag-to-reorder on desktop; 2 columns on phone, `columnWidth=240` auto columns in `max-w-5xl` on desktop) with infinite scroll, video/private badges, processing placeholders, and favorite toggle.
 3. **Upload** (floating + button):
    - Two clean entrypoints: **in-app fullscreen live camera (`CameraModal.tsx`, `getUserMedia` + `MediaRecorder`)** with Photo/Video mode pill, front/back flip, 15s circular recording progress ring, and multi-shot capture queue (avoids the OS Camera/Camcorder/Files chooser) + **Photo library** multi-select (uses a fallback when `crypto.randomUUID()` is unavailable so LAN HTTP phone testing works too).
    - Client-side resize to 2048px (`browser-image-compression`) to save festival 4G. Keep EXIF, or read `taken_at` client-side and send it along.
