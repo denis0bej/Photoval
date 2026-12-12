@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One-command launcher for Photoval on Linux / macOS:
-#   ./start.sh              set up what is missing, then run infra + API + worker + frontend
-#   ./start.sh --tunnel     also open a Cloudflare HTTPS tunnel (required for phone camera & PWA)
+#   ./start.sh              set up what is missing, run infra + API + worker + frontend + HTTPS tunnel
+#   ./start.sh --no-tunnel  run locally without starting the Cloudflare HTTPS tunnel
 #   ./start.sh --setup-only install dependencies and run DB migrations, then exit
 #
 # Ctrl+C stops the API, worker, frontend and tunnel (Docker containers stay up).
@@ -14,25 +14,35 @@ FRONTEND="$ROOT/frontend"
 VENV="$BACKEND/.venv"
 BIN="$VENV/bin"
 
-TUNNEL=false
+# Ensure ~/.local/bin (where cloudflared may be installed without sudo) is on PATH.
+export PATH="$HOME/.local/bin:$PATH"
+
+# Enable HTTPS Cloudflare tunnel by default whenever cloudflared is installed (required for phone camera & PWA).
+TUNNEL=auto
 SETUP_ONLY=false
 for arg in "$@"; do
   case "$arg" in
     --tunnel|-t) TUNNEL=true ;;
+    --no-tunnel) TUNNEL=false ;;
     --setup-only|-s) SETUP_ONLY=true ;;
     -h|--help)
       sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
-      echo "Unknown option: $arg (use --tunnel or --setup-only)" >&2
+      echo "Unknown option: $arg (use --tunnel, --no-tunnel, or --setup-only)" >&2
       exit 1
       ;;
   esac
 done
 
-# Ensure ~/.local/bin (where cloudflared may be installed without sudo) is on PATH.
-export PATH="$HOME/.local/bin:$PATH"
+if [[ "$TUNNEL" == "auto" ]]; then
+  if command -v cloudflared >/dev/null 2>&1; then
+    TUNNEL=true
+  else
+    TUNNEL=false
+  fi
+fi
 
 MAGENTA='\033[1;35m'
 GREEN='\033[1;32m'
