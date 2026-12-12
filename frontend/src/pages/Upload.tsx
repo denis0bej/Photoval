@@ -70,7 +70,13 @@ export default function Upload() {
     const next: Picked[] = [];
     for (const file of files) {
       const kind = file.type.startsWith("video/") || /\.(mov|mp4|webm|m4v)$/i.test(file.name) ? "video" : "photo";
-      const p: Picked = { id: crypto.randomUUID(), file, preview: URL.createObjectURL(file), kind };
+      // crypto.randomUUID() is undefined in non-secure contexts (e.g. phone testing over LAN http://<ip>:8080);
+      // calling it unguarded silently aborted onPick before any files appeared in the preview grid.
+      const id =
+        typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const p: Picked = { id, file, preview: URL.createObjectURL(file), kind };
       if (kind === "video") {
         const d = await videoDuration(file);
         if (d > MAX_VIDEO_S + 0.5) p.error = `${Math.round(d)}s — max ${MAX_VIDEO_S}s`;
