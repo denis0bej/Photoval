@@ -276,15 +276,46 @@ Shared files (`AGENTS.md`, `backend/app/schemas.py`, `frontend/src/api/types.ts`
 - Work is tracked in **GitHub issues** with labels `owner:A-backend`, `owner:B-ai`, `owner:C-frontend`, `demo` and `pitch`. `ready-now` means no blockers. Assign yourself before starting, and reference the issue in your PR (`Closes #N`).
 
 ### Git
-- `main` must always run. Work on **feature branches**: `feat/<area>-<thing>` (e.g. `feat/worker-faces`, `feat/fe-gallery`), `fix/<thing>`, `docs/<thing>`.
-- **Small PRs** into `main`, merged fast. Rebase on `main` often, since three people are pushing for 24h.
+- **Nobody pushes directly to `main`**, humans and agents alike. All work lands through a pull request (flow below). Never force-push `main`.
+- `main` must always run. Branch names: `feat/<area>-<thing>` (e.g. `feat/worker-faces`, `feat/fe-gallery`), `fix/<thing>`, `docs/<thing>`, `chore/<thing>`. One issue per branch.
+- **Small PRs**, merged fast. Rebase on `main` often, since three people are pushing for 24h.
 - **Conventional commits**: `feat(worker): add face detection`, `fix(api): ...`, `docs: ...`, `chore: ...`.
 - Stay inside your owner's directories unless the change is coordinated.
 - Never commit `.env`, model weights, uploaded media, `seed_photos/`, `node_modules/`, or `.venv/`.
 
+### Pull request flow (required for every change)
+```powershell
+# 1. start from a fresh main
+git checkout main; git pull
+git checkout -b feat/<area>-<thing>
+
+# 2. work in small conventional commits ... then, before opening the PR:
+git fetch origin; git rebase origin/main
+cd backend; ruff check .; pytest; cd ..          # if you touched backend/
+cd frontend; npm run build; cd ..                # if you touched frontend/
+
+# 3. push + open the PR against main
+git push -u origin feat/<area>-<thing>
+gh pr create --base main --title "feat(area): short summary" --body "..."
+
+# 4. merge once it's green (merge commit, then delete the branch)
+gh pr merge <number> --merge --delete-branch
+```
+- **PR description:** what changed and why · **how it was verified** (commands run, phone tested?) · what is *not* verified yet · `Closes #N` · a screenshot or video for UI changes.
+- **Review:** at hackathon pace the author may merge their own PR once the checks pass and the description is complete. **Exceptions** that need one teammate's OK first: changes to shared contracts or schema (`backend/app/schemas.py`, `frontend/src/api/types.ts`, `backend/app/models.py`, `backend/alembic/versions/`), to `docker-compose.yml`, or to the decisions in this file.
+- **Migrations:** at most one Alembic revision per PR. If two PRs both add a revision, the second one runs `alembic merge heads` (or rebases its `down_revision`) before merging.
+- **After any merge, everyone syncs:**
+  ```powershell
+  git checkout main; git pull
+  cd backend; alembic upgrade head      # if migrations changed
+  pip install -e ".[dev]"               # if backend deps changed
+  cd ../frontend; npm install           # if frontend deps changed
+  ```
+- **Agents** (Claude Code etc.) follow the same flow: create a branch, open a PR with the description above, merge when green, and leave a teammate's uncommitted local changes alone (use `git worktree` or `git stash` if needed).
+
 ### Coding conventions
 - **Python:**
-  - 3.11, type hints everywhere, pydantic v2 schemas.
+  - 3.12, type hints everywhere, pydantic v2 schemas.
   - `ruff` for lint + format.
   - SQLAlchemy 2.0 + Alembic for DB changes (never hand-edit a DB).
   - Config only via `app/config.py` (pydantic-settings, reads `.env`).
