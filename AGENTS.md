@@ -423,15 +423,15 @@ cd frontend; npm install; npm run dev  # :5173, proxied by Caddy at :8080
 cloudflared tunnel --url http://localhost:8080
 
 # seed demo data (subfolders pre/ during/ post/ give EXIF-less photos a synthetic date)
-python scripts/seed.py --festival DEMO --name "Demo Fest" --dir ../seed_photos
+python scripts/seed.py --festival DEMO26 --name "Demo Fest" --dir ../seed_photos
 
 # organizer page: http://localhost:8080/admin  (create an account at /organizer/signup)
-# or: the demo organizer account + its festivals in one go (DEMO gets ../seed_photos and ../seed_music;
+# or: the demo organizer account + its festivals in one go (DEMO26 gets ../seed_photos and ../seed_music;
 # the password is in .env as SEED_ORGANIZER_PASSWORD)
 python scripts/seed_demo.py
 
 # give the seeded festival to your account (prompts for a password if the account is new)
-python scripts/assign_organizer.py --festival DEMO --email you@example.com
+python scripts/assign_organizer.py --festival DEMO26 --email you@example.com
 
 # tests
 pytest backend/tests
@@ -465,7 +465,7 @@ Tick these as features land on `main`.
 - [x] Festival recap
 - [x] Video uploads (proxy, frames, best segment)
 - [ ] PWA installable, icons, polish
-- [x] Seed data loaded (150+ items): festival `DEMO`, 152 items
+- [x] Seed data loaded (150+ items): festival `DEMO26`, 152 items
 - [ ] Backup videos pre-rendered, pitch deck, demo rehearsed
 
 ---

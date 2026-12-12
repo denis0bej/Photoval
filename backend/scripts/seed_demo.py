@@ -4,7 +4,7 @@
 
 - Account: SEED_ORGANIZER_EMAIL / SEED_ORGANIZER_PASSWORD from .env. With no password set, one is
   generated and appended to .env.
-- DEMO gets the photos in ../seed_photos and the tracks in ../seed_music, if those folders exist.
+- DEMO26 gets the photos in ../seed_photos and the tracks in ../seed_music, if those folders exist.
 - Existing festivals keep their content; ownerless ones are given to the account.
 
 Keep the worker running to process the photos and analyse the music.
@@ -40,7 +40,7 @@ PHOTOS_DIR = REPO_ROOT / "seed_photos"
 MUSIC_DIR = REPO_ROOT / "seed_music"
 # code, name, first day, days, logo colour
 FESTIVALS = [
-    ("DEMO", "Demo Fest", "2026-08-06", 4, "#8a2be2"),
+    ("DEMO26", "Demo Fest", "2026-08-06", 4, "#8a2be2"),
     ("NEON26", "Neon Nights", "2027-06-18", 3, "#e0338a"),
     ("SUNSET", "Sunset Sessions", "2026-07-10", 2, "#ffa500"),
 ]
@@ -134,7 +134,7 @@ def main() -> None:
         owner = seed_organizer(db)
         for spec in FESTIVALS:
             f = seed_festival(db, owner, *spec)
-            if f.code == "DEMO" and f.organizer_id == owner.id:
+            if f.code == "DEMO26" and f.organizer_id == owner.id:
                 seed_content(db, f)
         print(f"done. Log in at /organizer/login as {owner.email}")
 
