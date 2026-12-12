@@ -1,6 +1,6 @@
 import { useRef, type AnchorHTMLAttributes, type CSSProperties, type PointerEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { IconFace, IconFilm, IconGrid, IconPlus } from "./Icons";
+import { IconFace, IconFilm, IconGrid, IconPlus, IconUser } from "./Icons";
 import PillNav from "./PillNav";
 
 function RouterLink({ href = "/", ...rest }: AnchorHTMLAttributes<HTMLAnchorElement>) {
@@ -8,32 +8,21 @@ function RouterLink({ href = "/", ...rest }: AnchorHTMLAttributes<HTMLAnchorElem
 }
 
 const LEFT_ITEMS = [
-  { label: "Gallery", href: "/", icon: <IconGrid width={19} height={19} aria-hidden="true" /> },
-  { label: "Find me", href: "/find", icon: <IconFace width={19} height={19} aria-hidden="true" /> },
+  { label: "Gallery", href: "/", icon: <IconGrid width={20} height={20} aria-hidden="true" /> },
+  { label: "Find me", href: "/find", icon: <IconFace width={20} height={20} aria-hidden="true" /> },
 ];
 
 const RIGHT_ITEMS = [
-  { label: "My story", href: "/story", icon: <IconFilm width={19} height={19} aria-hidden="true" /> },
-  {
-    label: "Me",
-    href: "/me",
-    icon: (
-      <span
-        aria-hidden="true"
-        className="flex size-[19px] items-center justify-center rounded-full border border-current text-[11px] font-bold leading-none"
-      >
-        ☺
-      </span>
-    ),
-  },
+  { label: "My story", href: "/story", icon: <IconFilm width={20} height={20} aria-hidden="true" /> },
+  { label: "Me", href: "/me", icon: <IconUser width={20} height={20} aria-hidden="true" /> },
 ];
 
 const PILL_STYLE = {
-  "--pn-h": "56px",
-  "--pn-inner": "56px",
+  "--pn-h": "52px",
+  "--pn-inner": "52px",
   "--pn-pad": "0px",
-  "--pn-x": "clamp(12px, 3.2vw, 18px)",
-  "--pn-font": "11px",
+  "--pn-x": "6px",
+  "--pn-font": "10.5px",
   "--pn-item-gap": "4px",
   "--pn-tile": "linear-gradient(180deg, #25252c 0%, #16161b 100%)",
   "--pn-tile-rim":
@@ -56,10 +45,10 @@ export function BottomNav() {
   };
 
   return (
-    <div className="pb-safe pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-2 pb-3 pt-2">
-      <div className="pointer-events-auto relative inline-flex max-w-full items-center justify-center gap-1.5 rounded-full bg-[rgba(20,20,23,0.84)] p-1.5 shadow-[0_22px_44px_-18px_rgba(0,0,0,0.85),0_6px_16px_-8px_rgba(0,0,0,0.55),inset_0_0_0_1px_rgba(255,255,255,0.08),inset_0_1px_0_rgba(255,255,255,0.09)] backdrop-blur-xl [backdrop-filter:blur(20px)_saturate(1.6)]">
+    <div className="pb-safe pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-3 pb-3 pt-2">
+      <div className="pointer-events-auto relative flex w-full max-w-[392px] items-center justify-center gap-1.5 rounded-full bg-[rgba(20,20,23,0.84)] p-1.5 shadow-[0_22px_44px_-18px_rgba(0,0,0,0.85),0_6px_16px_-8px_rgba(0,0,0,0.55),inset_0_0_0_1px_rgba(255,255,255,0.08),inset_0_1px_0_rgba(255,255,255,0.09)] backdrop-blur-xl [backdrop-filter:blur(20px)_saturate(1.6)]">
         <PillNav
-          className="photoval-pill-nav"
+          className="photoval-pill-nav min-w-0 flex-1"
           items={LEFT_ITEMS}
           activeHref={pathname}
           linkComponent={RouterLink}
@@ -84,15 +73,15 @@ export function BottomNav() {
           onClick={() => nav("/upload")}
           onPointerEnter={spinPlus}
           aria-label="Upload"
-          className="bg-festival relative z-10 -my-2 flex size-16 shrink-0 items-center justify-center rounded-full text-white shadow-[0_14px_32px_-6px_rgba(138,43,226,0.55),0_8px_20px_-6px_rgba(255,165,0,0.4),inset_0_1px_0_rgba(255,255,255,0.45)] transition-transform duration-200 hover:scale-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          className="bg-festival relative z-10 -my-1.5 flex size-14 shrink-0 items-center justify-center rounded-full text-white shadow-[0_14px_32px_-6px_rgba(138,43,226,0.55),0_8px_20px_-6px_rgba(255,165,0,0.4),inset_0_1px_0_rgba(255,255,255,0.45)] transition-transform duration-200 hover:scale-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           <span ref={plusMarkRef} className="grid place-items-center">
-            <IconPlus width={28} height={28} strokeWidth={2.6} aria-hidden="true" />
+            <IconPlus width={26} height={26} strokeWidth={2.6} aria-hidden="true" />
           </span>
         </button>
 
         <PillNav
-          className="photoval-pill-nav"
+          className="photoval-pill-nav min-w-0 flex-1"
           items={RIGHT_ITEMS}
           activeHref={pathname}
           linkComponent={RouterLink}

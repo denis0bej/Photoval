@@ -73,10 +73,27 @@ select {
 
 .photoval-pill-nav {
   --pn-roll: calc(var(--pn-inner) + 8px);
+  display: flex;
+  width: 100%;
+  min-width: 0;
+}
+
+.photoval-pill-nav .pill-nav__bar,
+.photoval-pill-nav .pill-nav__track,
+.photoval-pill-nav .pill-nav__list {
+  width: 100%;
+  min-width: 0;
+}
+
+.photoval-pill-nav .pill-nav__slot {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 .photoval-pill-nav .pill-nav__item {
-  min-width: 72px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 6px;
 }
 
 .photoval-pill-nav .pill-nav__face,
@@ -88,10 +105,10 @@ select {
 
 .photoval-pill-nav .pill-nav__face svg,
 .photoval-pill-nav .pill-nav__face-alt svg {
-  width: 19px;
-  height: 19px;
+  width: 20px;
+  height: 20px;
 }
 
 .photoval-pill-nav .pill-nav__dot {
-  bottom: 4px;
+  bottom: 3px;
 }

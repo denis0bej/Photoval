@@ -85,3 +85,10 @@ export const IconQr = (p: SVGProps<SVGSVGElement>) => (
     <path d="M15 15h2v2h-2zM19 15h2v2h-2zM15 19h2v2h-2zM19 19h2v2h-2z" />
   </svg>
 );
+export const IconUser = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <circle cx="12" cy="12" r="9.5" />
+    <circle cx="12" cy="9.5" r="3" />
+    <path d="M6.8 18.8a6 6 0 0 1 10.4 0" />
+  </svg>
+);
