@@ -87,6 +87,27 @@ class FaceMatch(BaseModel):
 class FaceSearchOut(BaseModel):
     faces_in_selfie: int
     matches: list[FaceMatch]
+    # Returned only when return_profile=true so the client can keep the vectors
+    # strictly on-device (localStorage) for one-tap refreshes; never stored server-side.
+    face_vectors: list[list[float]] | None = None
+
+
+class FaceVectorSearchIn(BaseModel):
+    vectors: list[list[float]] = Field(min_length=1, max_length=5)
+    consent: bool = False
+
+
+ProbeTarget = Literal["center", "side_any", "side_pos", "side_neg"]
+
+
+class FaceProbeOut(BaseModel):
+    ok: bool
+    status: Literal["no_face", "too_far", "off_center", "adjust", "captured"]
+    message: str
+    yaw: float | None = None
+    side: Literal["pos", "neg"] | None = None
+    # Populated only when ok=True (live pose verified); never persisted server-side.
+    vector: list[float] | None = None
 
 
 class HideMeOut(BaseModel):

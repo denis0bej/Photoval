@@ -35,7 +35,7 @@ Hard constraints:
 | Phases (pre/during/post) | **EXIF date only**: compare `DateTimeOriginal` (video: ffprobe `creation_time`) to the festival's start/end in the festival's timezone. If there's no EXIF, use the **upload time** |
 | Music | The festival admin uploads **licensed / royalty-free** tracks per festival. No copyrighted lineup tracks |
 | Generated outputs | Personal **Story** (~45–60s, chapters pre → during → post) · personal **Hype edit** (~15–20s, festival phase only, cuts on strong beats with transitions, effects on the beats in between) · festival-wide **Recap** (Story preset, best photos of everyone) · **Collage** image (3×3). All **9:16, 1080×1920** |
-| Face privacy | **Explicit consent.** The selfie embedding is computed in memory, used for the search, then **discarded, never stored**. Only face vectors from gallery photos are stored. There's a "Hide me" opt-out |
+| Face privacy | **Explicit consent.** Selfie images and embeddings are **never stored on the server** (no DB, no disk, no logs). For one-tap refresh without re-scanning, the 3-angle face signature can be saved **strictly on the user's phone** (`localStorage`, wiped on "Forget my face" or leaving the festival). Only face vectors from gallery photos are stored in Postgres. There's a "Hide me" opt-out |
 | Tagging | **Manual tap-to-tag**: tap a detected face box → pick a festival member's nickname. No automatic propagation |
 | Uploads | Photos (JPEG / PNG / HEIC) **and short videos (≤ 15s)** |
 | AI photo selection | Weighted quality score (§6) + CLIP near-duplicate removal + MMR diversity |
@@ -202,7 +202,9 @@ Auth: member token in `Authorization: Bearer <token>`. Admin endpoints need the 
 | `DELETE /media/{id}` | Delete (owner only) |
 | `GET /media/{id}/{thumb\|large\|video\|original}` | Stream a file (Range support) after a visibility check |
 | `GET /me` | Validate the token and re-sync the auth cookie |
-| `POST /search/face` (selfie + `consent=true`) | Ranked matches. Excludes others' private items and `search_blocked` faces. **The embedding is never persisted** |
+| `POST /search/face` (1–5 selfies + `consent=true`, optional `return_profile=true`) | Ranked matches across all pose frames (max similarity per photo). Excludes others' private items and `search_blocked` faces. **Never persisted server-side**; when `return_profile=true`, returns the vectors to the phone for on-device `localStorage` |
+| `POST /search/face/probe` (live frame + `target` + `consent=true`) | Live Revolut-style verification probe: fast SCRFD landmark framing & head-turn yaw check (`center` → `side_any` → opposite side); embeds via ArcFace only when the pose passes. Frames & vectors live strictly in memory |
+| `POST /search/face/vectors` (`{vectors, consent: true}`) | One-tap refresh using on-device face vectors (1–5 × 512-d). Never persisted or logged server-side |
 | `POST /search/face/hide-me` (selfie) | Sets `search_blocked` on matching faces |
 | `POST /appearances` `{media_ids}` · `GET /me/photos` | "Add to my photos" / list them |
 | `GET /members?q=` | Nickname search (for tagging) |
@@ -242,9 +244,10 @@ Design rules:
    - Face circles overlaid → tap → nickname picker to tag.
    - Owner can delete or toggle private.
 5. **Find me**:
-   - Consent sheet → **in-app live front camera (`getUserMedia`)** with face guide overlay, capturing a ≤960px in-memory JPEG frame (avoids external camera app backgrounding Chrome / triggering dev HMR reloads that wipe results). Automatically falls back to `<input type="file" accept="image/*" capture="user">` when `getUserMedia` is unavailable or denied.
-   - Explicit scanning spinner state, results grid with checkboxes → "Add to my photos".
-   - A "Hide me from search" link.
+   - Consent sheet → **Revolut-style fullscreen live front-camera verification (`getUserMedia`)** with real-time SCRFD landmark pose tracking via `POST /search/face/probe` (no photo upload picker). Automatically guides and verifies **Center → Left → Opposite side** with live oval ring color/progress, framing prompts (`Move closer`, `Center your face`, `Turn slightly left`, `Turn to the other side`), haptic feedback, and a green verified checkmark. Shows a clear HTTPS/permission prompt if the live camera is unavailable instead of silently opening an image uploader.
+   - Saves the 3-angle face signature **only on the user's phone (`localStorage`)** so opening **Find me** auto-refreshes (and offers a 1-tap **Refresh** button) for new photos without re-scanning, plus **Rescan face** and **Forget my face** actions (also cleared when leaving the festival).
+   - Explicit scanning spinner state, results grid with checkboxes showing only photos not already in "Photos of me" (with an "all caught up" state if every match is already saved) → "Add to my photos".
+   - A "Hide me from search" link (uses live camera verification and wipes any local face profile).
 6. **My Story**:
    - Buttons: **Story / Hype edit / Collage**.
    - Live progress (poll every 2s) → player → share via the Web Share API (file) or download.
@@ -343,7 +346,7 @@ gh pr merge <number> --merge --delete-branch
 - Every worker job must be **idempotent** (safe to retry) and must set `status=failed` + `error` on exception.
 
 ### Privacy rules (non-negotiable)
-- Selfie images and selfie embeddings are **never persisted**: no DB, no disk, no logs.
+- Selfie images and selfie embeddings are **never persisted on the server**: no DB, no disk, no logs. (The optional 3-angle face signature for one-tap refresh lives exclusively in the user's own browser `localStorage` and can be deleted anytime via "Forget my face" or leaving the festival.)
 - Face search requires `consent=true` in the request, and the UI shows a consent sheet first.
 - Private media never appears to anyone except its uploader: gallery, search, recap, other people's stories.
 - `search_blocked` faces are never returned by face search.

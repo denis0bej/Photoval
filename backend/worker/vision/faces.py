@@ -150,6 +150,20 @@ class FaceAnalyzer:
         self.rec = ArcFace()
         self._lock = threading.Lock()
 
+    def detect(
+        self, img_bgr: np.ndarray, min_score: float = 0.6, min_size_px: int = 24
+    ) -> list[DetectedFace]:
+        with self._lock:
+            return [
+                f
+                for f in self.det.detect(img_bgr, thresh=min_score)
+                if min(f.bbox[2] - f.bbox[0], f.bbox[3] - f.bbox[1]) >= min_size_px
+            ]
+
+    def embed(self, img_bgr: np.ndarray, faces: list[DetectedFace]) -> None:
+        with self._lock:
+            self.rec.embed(img_bgr, faces)
+
     def analyze(
         self, img_bgr: np.ndarray, min_score: float = 0.6, min_size_px: int = 24
     ) -> list[DetectedFace]:

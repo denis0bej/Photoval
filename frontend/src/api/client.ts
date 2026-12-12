@@ -1,5 +1,6 @@
 import type {
   FaceOut,
+  FaceProbeOut,
   FaceSearchOut,
   Festival,
   FestivalCreate,
@@ -10,6 +11,7 @@ import type {
   MediaPage,
   Member,
   Phase,
+  ProbeTarget,
   RenderKind,
   RenderOut,
   StatsOut,
@@ -19,6 +21,46 @@ import type {
 
 const SESSION_KEY = "pv_session";
 const ADMIN_KEY = "pv_admin_key";
+const FACE_PROFILE_PREFIX = "pv_face_profile:";
+
+export interface LocalFaceProfile {
+  vectors: number[][];
+  savedAt: string;
+}
+
+export function loadFaceProfile(memberId: string): LocalFaceProfile | null {
+  try {
+    const raw = localStorage.getItem(FACE_PROFILE_PREFIX + memberId);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as LocalFaceProfile;
+    return Array.isArray(parsed?.vectors) && parsed.vectors.length > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveFaceProfile(memberId: string, vectors: number[][]) {
+  try {
+    const profile: LocalFaceProfile = { vectors, savedAt: new Date().toISOString() };
+    localStorage.setItem(FACE_PROFILE_PREFIX + memberId, JSON.stringify(profile));
+  } catch {
+    /* ignore storage quota / private mode */
+  }
+}
+
+export function clearFaceProfile(memberId?: string) {
+  try {
+    if (memberId) {
+      localStorage.removeItem(FACE_PROFILE_PREFIX + memberId);
+    } else {
+      for (const k of Object.keys(localStorage)) {
+        if (k.startsWith(FACE_PROFILE_PREFIX)) localStorage.removeItem(k);
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+}
 
 export class ApiError extends Error {
   constructor(
@@ -41,7 +83,11 @@ export function loadSession(): JoinOut | null {
 export function saveSession(s: JoinOut | null) {
   try {
     if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
-    else localStorage.removeItem(SESSION_KEY);
+    else {
+      localStorage.removeItem(SESSION_KEY);
+      // Leaving the festival on this device also wipes any locally stored face signature.
+      clearFaceProfile();
+    }
   } catch {
     /* private mode: session lives in memory + cookie only */
   }
@@ -137,12 +183,30 @@ export const api = {
     return uploadXhr<UploadOut>("/media", form, onProgress);
   },
 
-  faceSearch: (selfie: Blob) => {
+  faceSearch: (selfies: Blob | Blob[], returnProfile = false) => {
     const form = new FormData();
-    form.append("selfie", selfie, "selfie.jpg");
+    const list = Array.isArray(selfies) ? selfies : [selfies];
+    if (list.length === 1) {
+      form.append("selfie", list[0], "selfie.jpg");
+    } else {
+      list.forEach((b, i) => form.append("selfies", b, `pose_${i + 1}.jpg`));
+    }
     form.append("consent", "true");
+    if (returnProfile) form.append("return_profile", "true");
     return request<FaceSearchOut>("/search/face", { method: "POST", body: form });
   },
+  faceProbe: (frame: Blob, target: ProbeTarget) => {
+    const form = new FormData();
+    form.append("frame", frame, "probe.jpg");
+    form.append("target", target);
+    form.append("consent", "true");
+    return request<FaceProbeOut>("/search/face/probe", { method: "POST", body: form });
+  },
+  faceSearchVectors: (vectors: number[][]) =>
+    request<FaceSearchOut>("/search/face/vectors", {
+      method: "POST",
+      body: JSON.stringify({ vectors, consent: true }),
+    }),
   hideMe: (selfie: Blob) => {
     const form = new FormData();
     form.append("selfie", selfie, "selfie.jpg");
