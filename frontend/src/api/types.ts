@@ -104,6 +104,37 @@ export interface RenderOut {
   url: string | null;
   error: string | null;
   created_at: string;
+  track_title: string | null;
+  with_me: boolean;
+  by_me: boolean;
+}
+
+/** Body of POST /renders and POST /renders/plan. */
+export interface RenderIn {
+  kind: Exclude<RenderKind, "recap">;
+  track_id?: string | null; // null/undefined = Auto
+  with_me?: boolean; // only photos I'm in
+  by_me?: boolean; // only photos I uploaded
+  media_ids?: string[] | null; // the user's ordered selection from the preview
+}
+
+export interface RenderCandidatesOut {
+  count: number;
+  photos_of_me: number;
+  my_uploads: number;
+}
+
+export interface PlanItem {
+  media: MediaOut;
+  chapter: Phase | null;
+}
+
+export interface PlanOut {
+  kind: RenderKind;
+  items: PlanItem[];
+  track: TrackOut | null;
+  seconds: number | null;
+  available: number;
 }
 
 export interface FestivalCreate {
@@ -120,6 +151,7 @@ export interface TrackOut {
   status: string;
   bpm: number | null;
   duration: number | null;
+  preview_start: number | null;
 }
 
 export interface StatsOut {
