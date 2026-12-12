@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { api, getAdminKey, setAdminKey } from "../api/client";
 import type { Festival, StatsOut } from "../api/types";
 import { Button, ErrorNote, Spinner } from "../components/Ui";
+import WarpText from "../components/WarpText";
 import { usePoll } from "../hooks/usePoll";
 
-const input = "h-12 w-full rounded-xl border border-line bg-ink-3 px-4 outline-none focus:border-pink";
+const input = "h-12 w-full rounded-xl border border-line bg-ink-3 px-4 outline-none focus:border-accent";
 
 function CreateFestival({ onCreated }: { onCreated: (f: Festival) => void }) {
   const [name, setName] = useState("");
@@ -12,29 +14,85 @@ function CreateFestival({ onCreated }: { onCreated: (f: Festival) => void }) {
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [tz, setTz] = useState(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const [logo, setLogo] = useState<File | null>(null);
+  const [logoPreview, setLogoPreview] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!logo) {
+      setLogoPreview(null);
+      return;
+    }
+    const url = URL.createObjectURL(logo);
+    setLogoPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [logo]);
+
+  function onLogoChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0] ?? null;
+    if (file && !file.type.startsWith("image/")) {
+      setError("Please select an image file for the festival logo.");
+      return;
+    }
+    setError(null);
+    setLogo(file);
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (!logo) {
+      setError("A festival logo photo is required for the ticket login animation.");
+      return;
+    }
     setError(null);
+    setBusy(true);
     try {
       // datetime-local has no zone: interpret it in the browser's zone, send ISO with offset
-      const f = await api.admin.createFestival({
-        name,
-        code: code || undefined,
-        start_at: new Date(start).toISOString(),
-        end_at: new Date(end).toISOString(),
-        timezone: tz,
-      });
+      const f = await api.admin.createFestival(
+        {
+          name,
+          code: code || undefined,
+          start_at: new Date(start).toISOString(),
+          end_at: new Date(end).toISOString(),
+          timezone: tz,
+        },
+        logo,
+      );
       onCreated(f);
     } catch (err) {
       setError((err as Error).message);
+    } finally {
+      setBusy(false);
     }
   }
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-3 rounded-3xl border border-line bg-ink-2 p-4">
       <h2 className="text-lg font-bold">New festival</h2>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-xs font-medium text-muted">
+          Festival logo photo <span className="text-accent">*</span>
+        </span>
+        <label className="group flex cursor-pointer flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl border border-dashed border-line bg-ink-3 p-4 text-center transition hover:border-accent">
+          {logoPreview ? (
+            <div className="flex w-full items-center gap-3 text-left">
+              <img src={logoPreview} alt="Festival logo preview" className="size-16 rounded-xl object-cover ring-1 ring-white/15" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-semibold text-white">{logo?.name}</div>
+                <div className="text-xs text-muted">Used on the tear-ticket login pass · Tap to replace</div>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="flex size-12 items-center justify-center rounded-2xl bg-ink-2 text-xl text-accent">+</div>
+              <div className="text-sm font-semibold text-white">Upload festival logo</div>
+              <div className="text-xs text-muted">Required · Shown on the attendee tear-ticket login animation</div>
+            </>
+          )}
+          <input type="file" accept="image/*" className="hidden" onChange={onLogoChange} />
+        </label>
+      </div>
       <input className={input} placeholder="Name (e.g. UNTOLD 2026)" value={name} onChange={(e) => setName(e.target.value)} required />
       <input className={input} placeholder="Code (optional, auto-generated)" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} />
       <label className="text-xs text-muted">
@@ -47,7 +105,9 @@ function CreateFestival({ onCreated }: { onCreated: (f: Festival) => void }) {
       </label>
       <input className={input} placeholder="Timezone" value={tz} onChange={(e) => setTz(e.target.value)} />
       <ErrorNote error={error} />
-      <Button type="submit">Create</Button>
+      <Button type="submit" loading={busy} disabled={!logo}>
+        Create festival
+      </Button>
     </form>
   );
 }
@@ -66,10 +126,11 @@ function RecapPlayer({ renderId }: { renderId: string }) {
   return url ? <video src={url} controls playsInline className="aspect-[9/16] w-full rounded-2xl bg-black" /> : <Spinner />;
 }
 
-function FestivalPanel({ f }: { f: Festival }) {
+function FestivalPanel({ f, onUpdated }: { f: Festival; onUpdated: (updated: Festival) => void }) {
   const [stats, setStats] = useState<StatsOut | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [logoVersion, setLogoVersion] = useState(0);
   const refresh = useCallback(() => {
     api.admin.stats(f.id).then(setStats).catch((e) => setError(e.message));
   }, [f.id]);
@@ -104,15 +165,68 @@ function FestivalPanel({ f }: { f: Festival }) {
     }
   }
 
+  async function onLogoUpdate(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setError(null);
+    try {
+      const updated = await api.admin.uploadLogo(f.id, file);
+      setLogoVersion((v) => v + 1);
+      onUpdated(updated);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
   const latestRecap = stats?.recaps[0];
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col items-center gap-3 rounded-3xl border border-line bg-ink-2 p-5 text-center">
-        <div className="text-2xl font-black">{f.name}</div>
+        {f.logo_url && (
+          <img
+            src={`${f.logo_url}${f.logo_url.includes("?") ? "&" : "?"}v=${logoVersion}`}
+            alt={`${f.name} logo`}
+            className="size-20 rounded-2xl object-cover ring-1 ring-white/15"
+          />
+        )}
+        <WarpText
+          text={f.name}
+          warpStrength={0.08}
+          warpScale={1.7}
+          speed={0.55}
+          lens="bulge"
+          pointerInfluence={0.42}
+          pointerStrength={0.38}
+          refraction={0.018}
+          chromatic={0.35}
+          idleDrift={0.2}
+          ripple
+          clickRipple
+          intro
+          fontSize={116}
+          fontWeight={800}
+          style={{ height: "84px", minHeight: "84px" }}
+          fontFamily="inherit"
+          letterSpacing="-0.06em"
+          lineHeight={0.9}
+        />
         <img src={`/api/festivals/${f.code}/qr.png`} alt="Join QR code" className="w-56 rounded-2xl bg-white p-2" />
         <div className="text-4xl font-black tracking-[0.3em]">{f.code}</div>
         <div className="break-all text-xs text-muted">{joinUrl}</div>
+        <div className="mt-1 flex flex-wrap justify-center gap-2">
+          <Link
+            to={`/f/${f.code}`}
+            className="inline-flex h-10 items-center justify-center rounded-xl bg-festival px-4 text-sm font-semibold text-white"
+          >
+            Preview ticket login →
+          </Link>
+          <label className="inline-flex h-10 cursor-pointer items-center justify-center rounded-xl border border-line bg-ink-3 px-4 text-sm font-semibold text-white">
+            {f.logo_url ? "Change logo" : "+ Add logo"}
+            <input type="file" accept="image/*" className="hidden" onChange={onLogoUpdate} />
+          </label>
+        </div>
       </div>
 
       <ErrorNote error={error} />
@@ -232,7 +346,14 @@ export default function Admin() {
             </button>
           </div>
           {selected ? (
-            <FestivalPanel key={selected.id} f={selected} />
+            <FestivalPanel
+              key={selected.id}
+              f={selected}
+              onUpdated={(updated) => {
+                setFestivals((prev) => prev?.map((item) => (item.id === updated.id ? updated : item)) ?? null);
+                setSelected(updated);
+              }}
+            />
           ) : (
             <CreateFestival
               onCreated={(f) => {

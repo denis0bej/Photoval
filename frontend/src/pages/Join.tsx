@@ -1,30 +1,110 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { AnimatePresence, motion } from "motion/react";
 import { api } from "../api/client";
 import type { Festival } from "../api/types";
-import { Button, ErrorNote } from "../components/Ui";
+import TearTicket from "../components/TearTicket";
+import WarpText from "../components/WarpText";
+import { Button, ErrorNote, Spinner } from "../components/Ui";
 import { useSession } from "../hooks/useSession";
+
+function formatDateRange(startIso: string, endIso: string): string {
+  try {
+    const start = new Date(startIso);
+    const end = new Date(endIso);
+    const fmtMonth = new Intl.DateTimeFormat("en", { month: "short" });
+    if (start.getMonth() === end.getMonth() && start.getFullYear() === end.getFullYear()) {
+      return `${start.getDate()}–${end.getDate()} ${fmtMonth.format(end)}`;
+    }
+    return `${start.getDate()} ${fmtMonth.format(start)} – ${end.getDate()} ${fmtMonth.format(end)}`;
+  } catch {
+    return "";
+  }
+}
 
 export default function Join() {
   const { code: codeParam } = useParams();
   const { setSession } = useSession();
   const nav = useNavigate();
+
   const [code, setCode] = useState((codeParam ?? "").toUpperCase());
   const [festival, setFestival] = useState<Festival | null>(null);
+  const [loadingFestival, setLoadingFestival] = useState(Boolean(codeParam));
+  const [lookupError, setLookupError] = useState<string | null>(null);
+
+  // Flow steps:
+  // 1. "code"   -> only when arriving at "/" without a festival code in the URL
+  // 2. "ticket" -> React Bits TearTicket animation featuring the festival's uploaded logo
+  // 3. "login"  -> main login / nickname join screen after tearing the ticket
+  const [step, setStep] = useState<"code" | "ticket" | "login">(codeParam ? "ticket" : "code");
+  const [ticketKey, setTicketKey] = useState(0);
+  const [tornDone, setTornDone] = useState(false);
+
   const [nickname, setNickname] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const tearTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    setFestival(null);
-    if (code.trim().length < 4) return;
-    const t = setTimeout(() => {
-      api.festival(code.trim()).then(setFestival).catch(() => setFestival(null));
-    }, 300);
-    return () => clearTimeout(t);
-  }, [code]);
+    return () => {
+      if (tearTimerRef.current) window.clearTimeout(tearTimerRef.current);
+    };
+  }, []);
 
-  async function submit(e: React.FormEvent) {
+  // Load festival immediately when arriving via /f/:code
+  useEffect(() => {
+    if (!codeParam) return;
+    const normalized = codeParam.trim().toUpperCase();
+    setCode(normalized);
+    setLoadingFestival(true);
+    setLookupError(null);
+    setStep("ticket");
+    setTornDone(false);
+    api
+      .festival(normalized)
+      .then((f) => {
+        setFestival(f);
+        setLookupError(null);
+      })
+      .catch((err) => {
+        setFestival(null);
+        setLookupError((err as Error).message || "Festival not found");
+        setStep("code");
+      })
+      .finally(() => setLoadingFestival(false));
+  }, [codeParam]);
+
+  async function lookupFestival(e: React.FormEvent) {
+    e.preventDefault();
+    const normalized = code.trim().toUpperCase();
+    if (!normalized) return;
+    setLoadingFestival(true);
+    setLookupError(null);
+    try {
+      const f = await api.festival(normalized);
+      setFestival(f);
+      setCode(f.code);
+      setTornDone(false);
+      setTicketKey((k) => k + 1);
+      setStep("ticket");
+    } catch (err) {
+      setFestival(null);
+      setLookupError((err as Error).message || "Festival not found");
+    } finally {
+      setLoadingFestival(false);
+    }
+  }
+
+  function handleTicketTear() {
+    setTornDone(true);
+    if (tearTimerRef.current) window.clearTimeout(tearTimerRef.current);
+    // Let the stub tear + gravity drop finish before transitioning to the main login form
+    tearTimerRef.current = window.setTimeout(() => {
+      setStep("login");
+    }, 850);
+  }
+
+  async function submitJoin(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setBusy(true);
@@ -38,53 +118,258 @@ export default function Join() {
     }
   }
 
-  return (
-    <div className="pt-safe mx-auto flex min-h-dvh max-w-md flex-col px-6 pb-10">
-      <div className="mt-16 mb-10">
-        <img src="/icon.svg" alt="" className="mb-6 size-16" />
-        <h1 className="text-4xl font-black tracking-tight">
-          <span className="text-festival">Photoval</span>
-        </h1>
-        <p className="mt-3 text-lg text-muted">
-          Your festival story — before, during and after — told by everyone's photos.
-        </p>
-      </div>
+  const dateRange = festival ? formatDateRange(festival.start_at, festival.end_at) : "";
+  const ticketImage = festival?.logo_url ?? "/icon.svg";
 
-      <form onSubmit={submit} className="flex flex-col gap-4">
-        {!codeParam && (
-          <label className="flex flex-col gap-2">
-            <span className="text-sm font-medium text-muted">Festival code</span>
-            <input
-              value={code}
-              onChange={(e) => setCode(e.target.value.toUpperCase())}
-              placeholder="e.g. UNTOLD"
-              autoCapitalize="characters"
-              className="h-14 rounded-2xl border border-line bg-ink-2 px-4 text-lg font-semibold tracking-widest outline-none focus:border-pink"
-            />
-          </label>
+  return (
+    <div className="pt-safe relative mx-auto flex min-h-dvh max-w-md flex-col justify-center overflow-hidden px-6 pb-10">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 top-0 -z-10 mx-auto h-96 max-w-lg bg-[radial-gradient(circle_at_35%_20%,rgba(138,43,226,0.22),rgba(255,165,0,0.14)_48%,transparent_75%)] blur-2xl"
+      />
+
+      <AnimatePresence mode="wait">
+        {step === "code" && (
+          <motion.div
+            key="code-step"
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -16 }}
+            transition={{ duration: 0.25 }}
+            className="flex flex-col"
+          >
+            <div className="mb-10">
+              <img src="/icon.svg" alt="" className="mb-6 size-16" />
+              <h1 className="text-4xl font-black tracking-tight">
+                <span className="text-festival">Photoval</span>
+              </h1>
+              <p className="mt-3 text-lg text-muted">
+                Your festival story — before, during and after — told by everyone's photos.
+              </p>
+            </div>
+
+            <form onSubmit={lookupFestival} className="flex flex-col gap-4">
+              <label className="flex flex-col gap-2">
+                <span className="text-sm font-medium text-muted">Festival code</span>
+                <input
+                  value={code}
+                  onChange={(e) => {
+                    setCode(e.target.value.toUpperCase());
+                    setLookupError(null);
+                  }}
+                  placeholder="e.g. DEMO"
+                  autoCapitalize="characters"
+                  className="h-14 rounded-2xl border border-line bg-ink-2 px-4 text-lg font-semibold tracking-widest outline-none focus:border-accent"
+                />
+              </label>
+              <ErrorNote error={lookupError} />
+              <Button type="submit" loading={loadingFestival} disabled={!code.trim()} className="mt-2 h-14 text-lg">
+                Continue to pass
+              </Button>
+              <p className="text-center text-xs text-muted">Scan the festival QR code or enter its code to tear your entry pass.</p>
+            </form>
+          </motion.div>
         )}
-        {festival && (
-          <div className="rounded-2xl border border-line bg-ink-2 px-4 py-3">
-            <div className="text-xs uppercase tracking-wider text-muted">Joining</div>
-            <div className="text-xl font-bold">{festival.name}</div>
-          </div>
+
+        {step === "ticket" && (
+          <motion.div
+            key="ticket-step"
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, y: -24, scale: 0.96 }}
+            transition={{ duration: 0.3 }}
+            className="flex flex-col items-center text-center"
+          >
+            {loadingFestival || !festival ? (
+              <div className="flex min-h-[420px] flex-col items-center justify-center gap-4">
+                <Spinner />
+                <p className="text-sm text-muted">Loading your festival pass…</p>
+              </div>
+            ) : (
+              <>
+                <div className="mb-3 w-full">
+                  <div className="text-festival text-xs font-semibold uppercase tracking-[0.25em]">Festival Pass</div>
+                  <WarpText
+                    text={festival.name}
+                    warpStrength={0.08}
+                    warpScale={1.7}
+                    speed={0.55}
+                    lens="bulge"
+                    pointerInfluence={0.42}
+                    pointerStrength={0.38}
+                    refraction={0.018}
+                    chromatic={0.35}
+                    idleDrift={0.2}
+                    ripple
+                    clickRipple
+                    intro
+                    fontSize={116}
+                    fontWeight={800}
+                    style={{ height: "110px", minHeight: "110px" }}
+                    fontFamily="inherit"
+                    letterSpacing="-0.06em"
+                    lineHeight={0.9}
+                  />
+                </div>
+
+                <div className="flex w-full justify-center py-2">
+                  <TearTicket
+                    key={`${festival.id}-${ticketKey}`}
+                    orientation="vertical"
+                    image={ticketImage}
+                    imageAlt={`${festival.name} logo`}
+                    scrim={false}
+                    width={310}
+                    height={460}
+                    stubSize={132}
+                    radius={18}
+                    holes={12}
+                    holeSize={6}
+                    notch={3}
+                    roughness={0}
+                    tearAngle={30}
+                    stretch={30}
+                    resistance={0.45}
+                    rotate={4}
+                    tilt={true}
+                    tiltMax={9}
+                    tiltReach={260}
+                    parallax={6}
+                    perspective={1000}
+                    background="#141417"
+                    stubBackground="#1e1e23"
+                    color="#f5f5f5"
+                    border={true}
+                    borderWidth={1}
+                    recenter={true}
+                    ariaLabel={`Tear ${festival.name} festival ticket stub to enter`}
+                    onTear={handleTicketTear}
+                    stub={
+                      <div className="flex h-full flex-col justify-between px-6 pt-7 pb-6 text-left">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[17px] font-semibold tracking-tight">Admit one</span>
+                          <span className="bg-festival rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                            TEAR HERE
+                          </span>
+                        </div>
+                        <div className="flex items-end justify-between gap-3">
+                          <span className="text-xs opacity-60">Photoval · All stages</span>
+                          <span className="text-xs font-semibold tracking-widest opacity-70 tabular-nums">
+                            {festival.code}
+                          </span>
+                        </div>
+                      </div>
+                    }
+                  >
+                    <div
+                      className="flex h-full items-center justify-between gap-3 px-6"
+                      style={{
+                        paddingTop: "calc(var(--tt-body-h) * var(--tt-span) - var(--tt-inset))",
+                      }}
+                    >
+                      <span className="truncate text-[15px] font-semibold tracking-tight">{festival.name}</span>
+                      {dateRange && <span className="shrink-0 text-[13px] opacity-55">{dateRange}</span>}
+                    </div>
+                  </TearTicket>
+                </div>
+
+                <p className="mt-5 text-sm text-muted">
+                  {tornDone ? "Pass accepted — opening login…" : "Grab and tear the bottom stub to unlock login"}
+                </p>
+
+                {!codeParam && (
+                  <button
+                    type="button"
+                    onClick={() => setStep("code")}
+                    className="mt-4 text-xs text-muted underline-offset-4 hover:text-white hover:underline"
+                  >
+                    Use a different festival code
+                  </button>
+                )}
+              </>
+            )}
+          </motion.div>
         )}
-        <label className="flex flex-col gap-2">
-          <span className="text-sm font-medium text-muted">Your nickname</span>
-          <input
-            value={nickname}
-            onChange={(e) => setNickname(e.target.value)}
-            placeholder="What should friends call you?"
-            maxLength={40}
-            className="h-14 rounded-2xl border border-line bg-ink-2 px-4 text-lg outline-none focus:border-pink"
-          />
-        </label>
-        <ErrorNote error={error} />
-        <Button type="submit" loading={busy} disabled={!nickname.trim() || !code.trim()} className="mt-2 h-14 text-lg">
-          Join the festival
-        </Button>
-        <p className="text-center text-xs text-muted">No account, no password. Your device remembers you.</p>
-      </form>
+
+        {step === "login" && festival && (
+          <motion.div
+            key="login-step"
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -12 }}
+            transition={{ duration: 0.3 }}
+            className="flex flex-col"
+          >
+            <div className="mb-8 flex flex-col items-center text-center">
+              <div className="mb-3 flex items-center gap-3">
+                <img
+                  src={ticketImage}
+                  alt={`${festival.name} logo`}
+                  className="size-12 rounded-xl object-cover ring-1 ring-white/15"
+                />
+                <div className="text-left">
+                  <div className="text-festival text-xs font-semibold uppercase tracking-widest">Pass verified</div>
+                  {dateRange && <div className="text-xs text-muted">{dateRange}</div>}
+                </div>
+              </div>
+              <WarpText
+                text={festival.name}
+                warpStrength={0.08}
+                warpScale={1.7}
+                speed={0.55}
+                lens="bulge"
+                pointerInfluence={0.42}
+                pointerStrength={0.38}
+                refraction={0.018}
+                chromatic={0.35}
+                idleDrift={0.2}
+                ripple
+                clickRipple
+                intro
+                fontSize={116}
+                fontWeight={800}
+                style={{ height: "96px", minHeight: "96px" }}
+                fontFamily="inherit"
+                letterSpacing="-0.06em"
+                lineHeight={0.9}
+              />
+              <p className="mt-2 text-base text-muted">
+                Pick a nickname so friends can tag you in photos and build your festival story.
+              </p>
+            </div>
+
+            <form onSubmit={submitJoin} className="flex flex-col gap-4">
+              <label className="flex flex-col gap-2">
+                <span className="text-sm font-medium text-muted">Your nickname</span>
+                <input
+                  value={nickname}
+                  onChange={(e) => setNickname(e.target.value)}
+                  placeholder="What should friends call you?"
+                  maxLength={40}
+                  autoFocus
+                  className="h-14 rounded-2xl border border-line bg-ink-2 px-4 text-lg outline-none focus:border-accent"
+                />
+              </label>
+              <ErrorNote error={error} />
+              <Button type="submit" loading={busy} disabled={!nickname.trim()} className="mt-2 h-14 text-lg">
+                Join the festival
+              </Button>
+              <p className="text-center text-xs text-muted">No account, no password. Your device remembers you.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setTornDone(false);
+                  setTicketKey((k) => k + 1);
+                  setStep("ticket");
+                }}
+                className="mx-auto mt-1 text-xs text-muted underline-offset-4 hover:text-white hover:underline"
+              >
+                Replay ticket pass
+              </button>
+            </form>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

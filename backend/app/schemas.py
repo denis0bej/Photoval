@@ -17,6 +17,7 @@ class FestivalOut(BaseModel):
     start_at: datetime
     end_at: datetime
     timezone: str
+    logo_url: str | None = None
 
 
 class MemberOut(BaseModel):
