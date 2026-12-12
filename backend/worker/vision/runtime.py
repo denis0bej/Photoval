@@ -23,20 +23,20 @@ def torch_device() -> str:
 
 @lru_cache
 def ort_providers() -> list[str]:
-    if get_settings().device == "cuda":
+    if get_settings().onnx_device == "cuda":
         try:
             import torch  # noqa: F401  — loads CUDA/cuDNN DLLs before onnxruntime (Windows)
         except ImportError:
             pass
     import onnxruntime as ort
 
-    if hasattr(ort, "preload_dlls") and get_settings().device == "cuda":
+    if hasattr(ort, "preload_dlls") and get_settings().onnx_device == "cuda":
         try:
             ort.preload_dlls()
         except Exception:  # noqa: BLE001
             log.warning("onnxruntime.preload_dlls failed; continuing")
     available = ort.get_available_providers()
-    if get_settings().device == "cuda" and "CUDAExecutionProvider" in available:
+    if get_settings().onnx_device == "cuda" and "CUDAExecutionProvider" in available:
         return ["CUDAExecutionProvider", "CPUExecutionProvider"]
     return ["CPUExecutionProvider"]
 

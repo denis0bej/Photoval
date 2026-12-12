@@ -11,7 +11,7 @@ from PIL import Image
 from app.config import get_settings
 from worker.vision.runtime import download, torch_device
 
-MODEL = "ViT-L-14"
+MODEL = "ViT-L-14-quickgelu"  # OpenAI weights use QuickGELU; the aesthetic MLP expects these embeddings
 PRETRAINED = "openai"
 
 VIBE_POSITIVE = [

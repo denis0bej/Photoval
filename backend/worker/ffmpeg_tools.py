@@ -17,9 +17,13 @@ def binary(name: str) -> str:
     if found:
         return found
     # winget installs add a shim dir that already-running shells may not have on PATH yet
-    links = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Links" / f"{name}.exe"
+    winget = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet"
+    links = winget / "Links" / f"{name}.exe"
     if links.exists():
         return str(links)
+    # Gyan.FFmpeg is a portable zip: Packages/Gyan.FFmpeg_*/ffmpeg-*/bin/ffmpeg.exe
+    for exe in sorted(winget.glob(f"Packages/Gyan.FFmpeg*/*/bin/{name}.exe"), reverse=True):
+        return str(exe)
     raise RuntimeError(f"{name} not found on PATH — install FFmpeg (winget install Gyan.FFmpeg)")
 
 

@@ -110,7 +110,8 @@ def _run(db, r: Render, tmp: Path) -> tuple[str, str]:
 
     if r.kind == "collage":
         photos = [c for c in cands if c.kind == "photo"] or cands
-        picks = sorted(mmr_select(photos, 9, get_settings().dedupe_threshold), key=lambda c: c.taken_at)
+        picks = mmr_select(photos, 9, get_settings().dedupe_threshold, fill=True)
+        picks.sort(key=lambda c: c.taken_at)
         images = []
         for c in picks:
             if c.kind == "photo":

@@ -1,4 +1,4 @@
-"""3×3 'best moments' collage, 1080×1920 PNG for Instagram stories."""
+"""'Best moments' collage (3×3, or a smaller full grid for few photos), 1080×1920 PNG for stories."""
 
 import io
 
@@ -8,7 +8,17 @@ from worker.render.compose import ACCENT, H, W, font
 from worker.render.select import Candidate
 
 MARGIN, GAP = 40, 14
-TILE = (W - 2 * MARGIN - 2 * GAP) // 3
+
+
+def grid_for(n: int) -> tuple[int, int]:
+    """(cols, rows) of a grid with no empty slots: 9→3×3, 6-8→3×2, 4-5→2×2, 2-3→2×1/3×1, 1→1×1."""
+    if n >= 9:
+        return 3, 3
+    if n >= 6:
+        return 3, 2
+    if n >= 4:
+        return 2, 2
+    return max(1, n), 1
 
 
 def _face_centered_square(img: Image.Image, boxes: list[list[float]], side: int) -> Image.Image:
@@ -40,7 +50,10 @@ def make_collage(items: list[tuple[Candidate, Image.Image]], title: str, subtitl
     gmask = gmask.point(lambda v: int(v * 0.35))
     canvas.paste(glow, (0, 0), gmask)
 
-    grid_h = 3 * TILE + 2 * GAP
+    cols, rows = grid_for(len(items))
+    items = items[: cols * rows]
+    tile_side = (W - 2 * MARGIN - (cols - 1) * GAP) // cols
+    grid_h = rows * tile_side + (rows - 1) * GAP
     top = (H - grid_h) // 2 + 60
     f_title = font(96 if len(title) <= 14 else 70)
     tb = d.textbbox((0, 0), title, font=f_title)
@@ -49,11 +62,11 @@ def make_collage(items: list[tuple[Candidate, Image.Image]], title: str, subtitl
     sb = d.textbbox((0, 0), subtitle, font=f_sub)
     d.text(((W - (sb[2] - sb[0])) / 2 - sb[0], top - 100), subtitle, font=f_sub, fill=(235, 220, 240))
 
-    for i, (cand, img) in enumerate(items[:9]):
-        r, c = divmod(i, 3)
-        tile = _face_centered_square(ImageOps.exif_transpose(img).convert("RGB"), cand.face_boxes, TILE)
+    for i, (cand, img) in enumerate(items):
+        r, c = divmod(i, cols)
+        tile = _face_centered_square(ImageOps.exif_transpose(img).convert("RGB"), cand.face_boxes, tile_side)
         tile, mask = _rounded(tile)
-        canvas.paste(tile, (MARGIN + c * (TILE + GAP), top + r * (TILE + GAP)), mask)
+        canvas.paste(tile, (MARGIN + c * (tile_side + GAP), top + r * (tile_side + GAP)), mask)
 
     f_foot = font(36)
     foot = "made with Photoval"

@@ -49,3 +49,18 @@ def test_select_per_phase_is_chronological():
     out = select_per_phase(cands, 10, {"pre": 0.25, "during": 0.55, "post": 0.2})
     times = [c.taken_at for c in out["during"]]
     assert len(times) == 10 and times == sorted(times)
+
+
+def test_fill_tops_up_after_dedupe():
+    burst = [cand(0.9 - i * 0.01, [1, 0.001 * i, 0]) for i in range(6)]  # six near-identical shots
+    assert len(mmr_select(burst, 4)) == 1
+    filled = mmr_select(burst, 4, fill=True)
+    assert len(filled) == 4 and len({c.id for c in filled}) == 4
+
+
+def test_collage_grid_never_has_empty_slots():
+    from worker.render.collage import grid_for
+
+    for n in range(1, 20):
+        cols, rows = grid_for(n)
+        assert cols * rows <= max(n, 1) and cols * rows >= min(n, 9) * 0.66
