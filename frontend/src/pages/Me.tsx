@@ -6,17 +6,34 @@ import { MediaGrid } from "../components/MediaGrid";
 import { Button, Empty, Spinner } from "../components/Ui";
 import { useSession } from "../hooks/useSession";
 
+type MeTab = "of-me" | "tagged" | "favorites" | "uploads";
+
 export default function Me() {
   const { session, setSession } = useSession();
   const nav = useNavigate();
-  const [tab, setTab] = useState<"of-me" | "uploads">("of-me");
+  const [tab, setTab] = useState<MeTab>("of-me");
   const [items, setItems] = useState<MediaOut[] | null>(null);
 
   useEffect(() => {
     setItems(null);
-    const p = tab === "of-me" ? api.myPhotos() : api.media({ mine: true }).then((r) => r.items);
+    const p =
+      tab === "of-me"
+        ? api.myPhotos()
+        : tab === "tagged"
+          ? api.myTagged()
+          : tab === "favorites"
+            ? api.myFavorites()
+            : api.media({ mine: true }).then((r) => r.items);
     p.then(setItems).catch(() => setItems([]));
   }, [tab]);
+
+  function handleFavoriteChange(id: string, favorited: boolean) {
+    if (tab === "favorites" && !favorited) {
+      setItems((prev) => (prev ? prev.filter((m) => m.id !== id) : prev));
+    } else {
+      setItems((prev) => (prev ? prev.map((m) => (m.id === id ? { ...m, is_favorited: favorited } : m)) : prev));
+    }
+  }
 
   function leave() {
     if (!confirm("Leave this festival on this device? Your uploads stay in the gallery.")) return;
@@ -38,17 +55,19 @@ export default function Me() {
             </div>
           </div>
         </div>
-        <div className="mt-4 flex gap-2">
+        <div className="no-scrollbar mt-4 flex gap-2 overflow-x-auto">
           {(
             [
               ["of-me", "Photos of me"],
+              ["tagged", "Tagged in"],
+              ["favorites", "Favorites"],
               ["uploads", "My uploads"],
             ] as const
           ).map(([k, label]) => (
             <button
               key={k}
               onClick={() => setTab(k)}
-              className={`h-9 rounded-full px-4 text-sm font-semibold ${tab === k ? "bg-white text-ink" : "bg-ink-3 text-muted"}`}
+              className={`h-9 shrink-0 rounded-full px-4 text-sm font-semibold ${tab === k ? "bg-white text-ink" : "bg-ink-3 text-muted"}`}
             >
               {label}
             </button>
@@ -61,11 +80,27 @@ export default function Me() {
             <Spinner />
           </div>
         ) : items.length === 0 ? (
-          <Empty title={tab === "of-me" ? "No photos of you yet" : "No uploads yet"}>
-            {tab === "of-me" ? "Use Find me, or tap “I'm in this” on any photo." : "Tap + to upload."}
+          <Empty
+            title={
+              tab === "of-me"
+                ? "No photos of you yet"
+                : tab === "tagged"
+                  ? "No tagged photos yet"
+                  : tab === "favorites"
+                    ? "No favorites yet"
+                    : "No uploads yet"
+            }
+          >
+            {tab === "of-me"
+              ? "Use Find me, or tap “I'm in this” on any photo."
+              : tab === "tagged"
+                ? "Photos where friends tag your face will show up here."
+                : tab === "favorites"
+                  ? "Tap the heart on any photo or clip in the gallery to save it here."
+                  : "Tap + to upload."}
           </Empty>
         ) : (
-          <MediaGrid items={items} />
+          <MediaGrid items={items} onFavoriteChange={handleFavoriteChange} />
         )}
       </div>
       <div className="px-4 py-8">

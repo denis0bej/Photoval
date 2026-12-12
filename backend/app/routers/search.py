@@ -10,7 +10,7 @@ from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session, selectinload
 
 from app import schemas
-from app.access import media_out, visible_media
+from app.access import favorited_ids, media_out, visible_media
 from app.auth import current_member
 from app.config import get_settings
 from app.db import get_db
@@ -330,11 +330,14 @@ def remove_appearance(
 
 @router.get("/me/photos", response_model=list[schemas.MediaOut])
 def my_photos(member: Member = Depends(current_member), db: Session = Depends(get_db)):
-    rows = db.scalars(
-        select(Media)
-        .options(selectinload(Media.uploader))
-        .join(Appearance, Appearance.media_id == Media.id)
-        .where(Appearance.member_id == member.id, visible_media(member), Media.status == "ready")
-        .order_by(Media.taken_at.desc().nulls_last())
+    rows = list(
+        db.scalars(
+            select(Media)
+            .options(selectinload(Media.uploader))
+            .join(Appearance, Appearance.media_id == Media.id)
+            .where(Appearance.member_id == member.id, visible_media(member), Media.status == "ready")
+            .order_by(Media.taken_at.desc().nulls_last())
+        )
     )
-    return [media_out(m, member) for m in rows]
+    favs = favorited_ids(db, member, [m.id for m in rows])
+    return [media_out(m, member, is_favorited=m.id in favs) for m in rows]

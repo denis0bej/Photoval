@@ -178,6 +178,9 @@ export const api = {
   setPrivate: (id: string, is_private: boolean) =>
     request<MediaOut>(`/media/${id}`, { method: "PATCH", body: JSON.stringify({ is_private }) }),
   deleteMedia: (id: string) => request<void>(`/media/${id}`, { method: "DELETE" }),
+  favorite: (id: string) => request<void>(`/media/${id}/favorite`, { method: "POST" }),
+  unfavorite: (id: string) => request<void>(`/media/${id}/favorite`, { method: "DELETE" }),
+  myFavorites: () => request<MediaOut[]>("/me/favorites"),
   upload: (files: File[], takenAt: (string | null)[], isPrivate: boolean, onProgress: (p: number) => void) => {
     const form = new FormData();
     files.forEach((f) => form.append("files", f, f.name));
@@ -225,6 +228,7 @@ export const api = {
   tag: (faceId: string, memberId: string) =>
     request<FaceOut>(`/faces/${faceId}/tag`, { method: "POST", body: JSON.stringify({ member_id: memberId }) }),
   untag: (faceId: string) => request<FaceOut>(`/faces/${faceId}/tag`, { method: "DELETE" }),
+  myTagged: () => request<MediaOut[]>("/me/tagged"),
 
   createRender: (body: RenderIn) => request<RenderOut>("/renders", { method: "POST", body: JSON.stringify(body) }),
   planRender: (body: RenderIn) => request<PlanOut>("/renders/plan", { method: "POST", body: JSON.stringify(body) }),

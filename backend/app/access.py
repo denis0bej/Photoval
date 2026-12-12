@@ -8,7 +8,7 @@ from sqlalchemy import ColumnElement, and_, or_, select
 from sqlalchemy.orm import Session
 
 from app import schemas
-from app.models import Appearance, Face, Media, Member, Render
+from app.models import Appearance, Face, Favorite, Media, Member, Render
 
 
 def visible_media(member: Member) -> ColumnElement[bool]:
@@ -53,7 +53,17 @@ def member_out(m: Member) -> schemas.MemberOut:
     return schemas.MemberOut(id=m.id, nickname=m.nickname)
 
 
-def media_out(m: Media, me: Member) -> schemas.MediaOut:
+def favorited_ids(db: Session, member: Member, media_ids: list[uuid.UUID]) -> set[uuid.UUID]:
+    if not media_ids:
+        return set()
+    return set(
+        db.scalars(
+            select(Favorite.media_id).where(Favorite.member_id == member.id, Favorite.media_id.in_(media_ids))
+        )
+    )
+
+
+def media_out(m: Media, me: Member, *, is_favorited: bool = False) -> schemas.MediaOut:
     base = f"/api/media/{m.id}"
     ready = m.status == "ready"
     return schemas.MediaOut(
@@ -63,6 +73,7 @@ def media_out(m: Media, me: Member) -> schemas.MediaOut:
         phase=m.phase,  # type: ignore[arg-type]
         is_private=m.is_private,
         is_mine=m.uploader_id == me.id,
+        is_favorited=is_favorited,
         uploader=member_out(m.uploader),
         taken_at=m.taken_at,
         w=m.w,
@@ -84,9 +95,9 @@ def face_out(f: Face) -> schemas.FaceOut:
     )
 
 
-def media_detail(m: Media, me: Member) -> schemas.MediaDetail:
+def media_detail(m: Media, me: Member, *, is_favorited: bool = False) -> schemas.MediaDetail:
     return schemas.MediaDetail(
-        **media_out(m, me).model_dump(),
+        **media_out(m, me, is_favorited=is_favorited).model_dump(),
         faces=[face_out(f) for f in sorted(m.faces, key=lambda f: f.bbox[0])],
     )
 

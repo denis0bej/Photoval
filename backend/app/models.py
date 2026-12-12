@@ -122,6 +122,17 @@ class Appearance(Base):
     created_at: Mapped[datetime] = _created()
 
 
+class Favorite(Base):
+    """Saved/favorited gallery items per member (even photos uploaded by others)."""
+
+    __tablename__ = "favorites"
+    member_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("members.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    media_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("media.id", ondelete="CASCADE"), primary_key=True)
+    created_at: Mapped[datetime] = _created()
+
+
 class Track(Base):
     __tablename__ = "tracks"
     id: Mapped[uuid.UUID] = _uuid()
@@ -164,4 +175,14 @@ class Render(Base):
     created_at: Mapped[datetime] = _created()
 
 
-__all__ = ["Festival", "Member", "Media", "Face", "Appearance", "Track", "FestivalAsset", "Render"]
+__all__ = [
+    "Festival",
+    "Member",
+    "Media",
+    "Face",
+    "Appearance",
+    "Favorite",
+    "Track",
+    "FestivalAsset",
+    "Render",
+]

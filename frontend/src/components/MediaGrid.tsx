@@ -1,17 +1,47 @@
+import { useEffect, useState, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
+import { api } from "../api/client";
 import type { MediaOut } from "../api/types";
-import { IconCheck, IconLock, IconPlay } from "./Icons";
+import { IconCheck, IconHeart, IconLock, IconPlay } from "./Icons";
 import { Spinner } from "./Ui";
 
 export function MediaTile({
   m,
   selected,
   onToggle,
+  onFavoriteChange,
 }: {
   m: MediaOut;
   selected?: boolean;
   onToggle?: () => void;
+  onFavoriteChange?: (id: string, favorited: boolean) => void;
 }) {
+  const [favorited, setFavorited] = useState(Boolean(m.is_favorited));
+  const [favBusy, setFavBusy] = useState(false);
+
+  useEffect(() => {
+    setFavorited(Boolean(m.is_favorited));
+  }, [m.is_favorited]);
+
+  async function toggleFavorite(e: MouseEvent<HTMLButtonElement>) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (favBusy) return;
+    const next = !favorited;
+    setFavorited(next);
+    setFavBusy(true);
+    navigator.vibrate?.(20);
+    try {
+      if (next) await api.favorite(m.id);
+      else await api.unfavorite(m.id);
+      onFavoriteChange?.(m.id, next);
+    } catch {
+      setFavorited(!next);
+    } finally {
+      setFavBusy(false);
+    }
+  }
+
   const ratio = m.w && m.h ? `${m.w} / ${m.h}` : "1 / 1";
   const inner = (
     <div className="relative mb-2 overflow-hidden rounded-xl bg-ink-3" style={{ aspectRatio: ratio }}>
@@ -32,14 +62,27 @@ export function MediaTile({
           <IconLock width={12} height={12} />
         </span>
       )}
-      {onToggle && (
+      {onToggle ? (
         <span
           className={`absolute bottom-2 right-2 flex size-7 items-center justify-center rounded-full border-2 ${
-            selected ? "border-white bg-festival text-white" : "border-white/80 bg-black/30"
+            selected ? "border-white bg-festival" : "border-white/80 bg-black/30"
           }`}
         >
           {selected && <IconCheck width={16} height={16} strokeWidth={3} />}
         </span>
+      ) : (
+        m.status === "ready" && (
+          <button
+            type="button"
+            onClick={toggleFavorite}
+            aria-label={favorited ? "Remove from favorites" : "Save to favorites"}
+            className={`absolute bottom-2 right-2 flex size-8 items-center justify-center rounded-full backdrop-blur-md transition active:scale-90 ${
+              favorited ? "bg-rose-500/90 text-white shadow-md" : "bg-black/45 text-white/85"
+            }`}
+          >
+            <IconHeart width={16} height={16} filled={favorited} />
+          </button>
+        )
       )}
     </div>
   );
@@ -56,11 +99,17 @@ export function MediaTile({
   );
 }
 
-export function MediaGrid({ items }: { items: MediaOut[] }) {
+export function MediaGrid({
+  items,
+  onFavoriteChange,
+}: {
+  items: MediaOut[];
+  onFavoriteChange?: (id: string, favorited: boolean) => void;
+}) {
   return (
     <div className="columns-2 gap-2 sm:columns-3">
       {items.map((m) => (
-        <MediaTile key={m.id} m={m} />
+        <MediaTile key={m.id} m={m} onFavoriteChange={onFavoriteChange} />
       ))}
     </div>
   );

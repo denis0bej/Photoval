@@ -49,6 +49,7 @@ class MediaOut(BaseModel):
     phase: Phase | None
     is_private: bool
     is_mine: bool
+    is_favorited: bool = False
     uploader: MemberOut
     taken_at: datetime | None
     w: int | None
