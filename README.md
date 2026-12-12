@@ -9,7 +9,7 @@ Photoval is a mobile-first web app for festival attendees:
 - 🙋 **Find me**: scan your face to find every photo you appear in. Your selfie is never stored.
 - 🏷️ **Tag friends** by tapping a detected face.
 
-Built in 24h at a hackathon with free, open-source, locally hosted tools: React PWA · FastAPI · PostgreSQL + pgvector · Redis · MinIO · InsightFace · OpenCLIP · librosa · FFmpeg.
+Built in 24h at a hackathon with free, open-source, locally hosted tools: React PWA · FastAPI · PostgreSQL + pgvector · Redis · SeaweedFS (S3) · InsightFace models (ONNX) · OpenCLIP · librosa · FFmpeg.
 
 ## Docs
 
@@ -19,7 +19,7 @@ Built in 24h at a hackathon with free, open-source, locally hosted tools: React 
 
 ```powershell
 copy .env.example .env
-docker compose up -d                       # Postgres+pgvector, Redis, MinIO, Caddy
+docker compose up -d                       # Postgres+pgvector, Redis, SeaweedFS, Caddy
 # backend + worker + frontend: see AGENTS.md §11
 cloudflared tunnel --url http://localhost:8080   # HTTPS URL to open on your phone
 ```

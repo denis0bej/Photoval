@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "photoval",
+      "credentials": [{ "accessKey": "photoval", "secretKey": "photoval-secret" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

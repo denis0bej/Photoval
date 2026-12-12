@@ -1,0 +1,13 @@
+# One origin for the phone (via cloudflared): cookies + camera + no CORS.
+# Frontend: Vite on the host (:5173) - `npm run dev` or `npm run preview -- --port 5173`.
+:8080 {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy host.docker.internal:8000
+	}
+
+	handle {
+		reverse_proxy host.docker.internal:5173
+	}
+}

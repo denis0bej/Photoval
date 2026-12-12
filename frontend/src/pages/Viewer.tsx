@@ -1,0 +1,202 @@
+import { useEffect, useRef, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { api } from "../api/client";
+import type { FaceOut, MediaDetail, Member } from "../api/types";
+import { IconBack, IconDownload, IconLock, IconTrash } from "../components/Icons";
+import { Button, ErrorNote, Sheet, Spinner } from "../components/Ui";
+import { galleryOrder } from "./galleryOrder";
+
+const PHASE_LABEL = { pre: "Before", during: "During", post: "After" } as const;
+
+function TagSheet({ face, onClose, onDone }: { face: FaceOut | null; onClose: () => void; onDone: (f: FaceOut) => void }) {
+  const [q, setQ] = useState("");
+  const [members, setMembers] = useState<Member[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!face) return;
+    const t = setTimeout(() => api.members(q).then(setMembers).catch(() => setMembers([])), 200);
+    return () => clearTimeout(t);
+  }, [q, face]);
+
+  async function pick(m: Member | null) {
+    if (!face) return;
+    setBusy(true);
+    try {
+      onDone(m ? await api.tag(face.id, m.id) : await api.untag(face.id));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet open={!!face} onClose={onClose}>
+      <h2 className="mb-3 text-lg font-bold">Who's this?</h2>
+      <input
+        autoFocus
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        placeholder="Search nicknames"
+        className="mb-3 h-12 w-full rounded-xl border border-line bg-ink-3 px-4 outline-none focus:border-pink"
+      />
+      <div className="flex flex-col gap-1 pb-4">
+        {face?.tagged_member && (
+          <button onClick={() => pick(null)} className="rounded-xl px-3 py-3 text-left text-red-300 active:bg-ink-3">
+            Remove tag ({face.tagged_member.nickname})
+          </button>
+        )}
+        {members.map((m) => (
+          <button
+            key={m.id}
+            disabled={busy}
+            onClick={() => pick(m)}
+            className="flex items-center gap-3 rounded-xl px-3 py-3 text-left active:bg-ink-3"
+          >
+            <span className="bg-festival flex size-9 items-center justify-center rounded-full font-bold">
+              {m.nickname.slice(0, 1).toUpperCase()}
+            </span>
+            {m.nickname}
+          </button>
+        ))}
+        {members.length === 0 && <div className="py-4 text-center text-sm text-muted">Nobody with that name yet</div>}
+      </div>
+    </Sheet>
+  );
+}
+
+export default function Viewer() {
+  const { id = "" } = useParams();
+  const nav = useNavigate();
+  const [m, setM] = useState<MediaDetail | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tagging, setTagging] = useState<FaceOut | null>(null);
+  const [saved, setSaved] = useState(false);
+  const touch = useRef<number | null>(null);
+
+  useEffect(() => {
+    setM(null);
+    setSaved(false);
+    api.mediaDetail(id).then(setM).catch((e) => setError(e.message));
+  }, [id]);
+
+  const idx = galleryOrder.indexOf(id);
+  const go = (delta: number) => {
+    const next = galleryOrder[idx + delta];
+    if (idx >= 0 && next) nav(`/m/${next}`, { replace: true });
+  };
+
+  async function togglePrivate() {
+    if (!m) return;
+    const updated = await api.setPrivate(m.id, !m.is_private);
+    setM({ ...m, is_private: updated.is_private });
+  }
+
+  async function remove() {
+    if (!m || !confirm("Delete this for everyone?")) return;
+    await api.deleteMedia(m.id);
+    nav(-1);
+  }
+
+  async function addToMine() {
+    if (!m) return;
+    await api.addAppearances([m.id]);
+    setSaved(true);
+  }
+
+  // faces are drawn for photos only (video faces come from different frames)
+  const faces = m?.kind === "photo" ? m.faces : [];
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex flex-col bg-black"
+      onTouchStart={(e) => (touch.current = e.touches[0].clientX)}
+      onTouchEnd={(e) => {
+        if (touch.current === null) return;
+        const dx = e.changedTouches[0].clientX - touch.current;
+        if (Math.abs(dx) > 70) go(dx < 0 ? 1 : -1);
+        touch.current = null;
+      }}
+    >
+      <header className="pt-safe absolute inset-x-0 top-0 z-10 flex items-center gap-2 bg-gradient-to-b from-black/80 to-transparent px-2 pb-6">
+        <button onClick={() => nav(-1)} className="flex size-11 items-center justify-center" aria-label="Back">
+          <IconBack />
+        </button>
+        {m && (
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-sm font-semibold">{m.uploader.nickname}</div>
+            <div className="text-xs text-white/60">
+              {m.phase ? PHASE_LABEL[m.phase] : ""}
+              {m.taken_at ? ` · ${new Date(m.taken_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` : ""}
+            </div>
+          </div>
+        )}
+      </header>
+
+      <div className="relative flex flex-1 items-center justify-center overflow-hidden">
+        {error && <ErrorNote error={error} />}
+        {!m && !error && <Spinner />}
+        {m && (
+          // inline-block wrapper shrinks to the rendered image, so % face boxes line up exactly
+          <div className="relative inline-block">
+            {m.kind === "video" && m.video_url ? (
+              <video src={m.video_url} poster={m.large_url ?? undefined} controls playsInline autoPlay className="block max-h-[78dvh] max-w-[100vw]" />
+            ) : (
+              <img src={m.large_url ?? ""} alt="" className="block max-h-[78dvh] max-w-[100vw]" />
+            )}
+            {faces.map((f) => {
+              const [x1, y1, x2, y2] = f.bbox;
+              return (
+                <button
+                  key={f.id}
+                  onClick={() => setTagging(f)}
+                  className="absolute rounded-full border-2 border-white/80 shadow-[0_0_0_2px_rgba(0,0,0,.35)] active:border-pink"
+                  style={{ left: `${x1 * 100}%`, top: `${y1 * 100}%`, width: `${(x2 - x1) * 100}%`, height: `${(y2 - y1) * 100}%` }}
+                  aria-label={f.tagged_member ? f.tagged_member.nickname : "Tag this person"}
+                >
+                  {f.tagged_member && (
+                    <span className="absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/75 px-2 py-0.5 text-[11px] font-semibold">
+                      {f.tagged_member.nickname}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {m && (
+        <footer className="pb-safe flex flex-col gap-2 bg-gradient-to-t from-black via-black/90 to-transparent px-4 pt-6">
+          {faces.length > 0 && <div className="text-center text-xs text-white/60">Tap a face to tag a friend</div>}
+          <div className="flex gap-2">
+            <Button variant="ghost" className="flex-1" onClick={addToMine} disabled={saved}>
+              {saved ? "Added ✓" : "I'm in this"}
+            </Button>
+            <a href={`/api/media/${m.id}/original`} download className="flex size-12 items-center justify-center rounded-2xl border border-line bg-ink-3" aria-label="Download">
+              <IconDownload />
+            </a>
+            {m.is_mine && (
+              <>
+                <button onClick={togglePrivate} className={`flex size-12 items-center justify-center rounded-2xl border border-line ${m.is_private ? "bg-pink/30 text-pink" : "bg-ink-3"}`} aria-label="Toggle private">
+                  <IconLock />
+                </button>
+                <button onClick={remove} className="flex size-12 items-center justify-center rounded-2xl border border-red-500/30 bg-red-500/10 text-red-300" aria-label="Delete">
+                  <IconTrash />
+                </button>
+              </>
+            )}
+          </div>
+        </footer>
+      )}
+
+      <TagSheet
+        face={tagging}
+        onClose={() => setTagging(null)}
+        onDone={(f) => {
+          setM((prev) => (prev ? { ...prev, faces: prev.faces.map((x) => (x.id === f.id ? f : x)) } : prev));
+          setTagging(null);
+        }}
+      />
+    </div>
+  );
+}
