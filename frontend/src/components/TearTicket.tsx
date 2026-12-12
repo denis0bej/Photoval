@@ -82,7 +82,7 @@ interface Geometry {
   stubOutline: string;
 }
 
-type Phase = 'idle' | 'held' | 'free' | 'drop' | 'return';
+type Phase = 'idle' | 'held' | 'auto' | 'free' | 'drop' | 'return';
 
 interface Sim {
   raf: number;
@@ -95,6 +95,8 @@ interface Sim {
   grab: Point;
   start: Point;
   point: Point;
+  maxMove: number;
+  autoT: number;
   a0: number;
   theta: number;
   thetaV: number;
@@ -132,6 +134,7 @@ const GRAVITY = 2400;
 const ART_INSET = 8;
 const ART_SPAN = 0.78;
 const RETRACT = 0.17;
+const AUTO_RIP = 0.34;
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const rad = (deg: number) => (deg * Math.PI) / 180;
@@ -274,6 +277,8 @@ const TearTicket: React.FC<TearTicketProps> = ({
     grab: { x: 0, y: 0 },
     start: { x: 0, y: 0 },
     point: { x: 0, y: 0 },
+    maxMove: 0,
+    autoT: 0,
     a0: 0,
     theta: 0,
     thetaV: 0,
@@ -436,6 +441,35 @@ const TearTicket: React.FC<TearTicketProps> = ({
         s.phase = 'free';
         s.bv -= 150;
       }
+    } else if (s.phase === 'auto') {
+      s.autoT += dt;
+      const p = clamp(s.autoT / AUTO_RIP, 0, 1);
+      const eased = Math.pow(p, 1.35);
+      s.theta = eased * (limit + 0.04);
+      const up = c.geo.vertical;
+      const away = eased * 3.5;
+      const side = eased * 2.0 * s.sign;
+      s.sx = up ? side : away;
+      s.sy = up ? away : side;
+      const slack = Math.hypot(s.sx, s.sy);
+      let left = 0;
+      c.geo.bridges.forEach((b, i) => {
+        if (s.snapped[i]) return;
+        const d = Math.abs(b.mid - s.hingeV);
+        if (2 * d * Math.sin(s.theta / 2) + slack > c.stretch || s.theta >= limit) {
+          s.snapped[i] = true;
+          s.snapAt[i] = now;
+          s.bv -= 560 / c.geo.bridges.length;
+        } else left += 1;
+      });
+      if (left === 0) {
+        s.bv -= 150;
+        s.vx = up ? -140 * s.sign : 260;
+        s.vy = up ? 180 : -60;
+        s.spin = clamp(s.vx * 0.004, -6, 6) + 1.2 * s.sign;
+        s.age = 0;
+        s.phase = 'drop';
+      }
     } else if (s.phase === 'free') {
       const cos = Math.cos(s.theta * s.sign);
       const sin = Math.sin(s.theta * s.sign);
@@ -497,6 +531,8 @@ const TearTicket: React.FC<TearTicketProps> = ({
       raf: 0,
       phase: 'idle',
       id: null,
+      maxMove: 0,
+      autoT: 0,
       theta: 0,
       thetaV: 0,
       sx: 0,
@@ -545,9 +581,30 @@ const TearTicket: React.FC<TearTicketProps> = ({
     setInstant(true);
     finish();
   };
+  const startAutoTear = (far = true) => {
+    const s = sim.current;
+    if (disabled || used || s.phase === 'drop' || s.phase === 'auto') return;
+    if (cfg.current.reduce) {
+      tearNow();
+      return;
+    }
+    if (s.theta < 0.01) {
+      const end = geo.ends[far ? 1 : 0];
+      s.sign = (far ? 1 : -1) * (geo.vertical ? -1 : 1);
+      s.hinge = { x: end.x, y: end.y };
+      s.hingeV = end.v;
+      if (stubRef.current) stubRef.current.style.transformOrigin = `${s.hinge.x}px ${s.hinge.y}px`;
+    }
+    s.autoT = 0;
+    s.thetaV = 0;
+    s.phase = 'auto';
+    tiltX.set(0);
+    tiltY.set(0);
+    run();
+  };
   const onStubDown = (e: PointerEvent<HTMLDivElement>) => {
     const s = sim.current;
-    if (disabled || used || e.button !== 0 || s.id !== null || s.phase === 'drop') return;
+    if (disabled || used || e.button !== 0 || s.id !== null || s.phase === 'drop' || s.phase === 'auto') return;
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {}
@@ -555,6 +612,7 @@ const TearTicket: React.FC<TearTicketProps> = ({
     s.id = e.pointerId;
     s.start = p;
     s.point = p;
+    s.maxMove = 0;
     s.pt = performance.now();
     s.pvx = 0;
     s.pvy = 0;
@@ -589,6 +647,7 @@ const TearTicket: React.FC<TearTicketProps> = ({
     s.pvy += ((p.y - s.point.y) / dt - s.pvy) * 0.35;
     s.pt = now;
     s.point = p;
+    s.maxMove = Math.max(s.maxMove, Math.hypot(p.x - s.start.x, p.y - s.start.y));
     if (cfg.current.reduce && Math.hypot(p.x - s.start.x, p.y - s.start.y) > 28) {
       s.id = null;
       setGrabbing(false);
@@ -611,14 +670,24 @@ const TearTicket: React.FC<TearTicketProps> = ({
       s.age = 0;
       s.phase = 'drop';
     } else if (s.phase === 'held') {
-      s.phase = 'return';
+      if (e.type === 'pointerup' && s.maxMove < 10) {
+        if (cfg.current.reduce) {
+          tearNow();
+          return;
+        }
+        s.autoT = 0;
+        s.thetaV = 0;
+        s.phase = 'auto';
+      } else {
+        s.phase = 'return';
+      }
     }
     run();
   };
   const onStubKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (disabled || used || (e.key !== 'Enter' && e.key !== ' ')) return;
     e.preventDefault();
-    if (!e.repeat) tearNow();
+    if (!e.repeat) startAutoTear(true);
   };
 
   useEffect(() => {
@@ -683,8 +752,9 @@ const TearTicket: React.FC<TearTicketProps> = ({
               </svg>
             ) : null}
             <div
-              className="pointer-events-auto absolute inset-0 [background:var(--tt-bg)]"
+              className={`pointer-events-auto absolute inset-0 [background:var(--tt-bg)]${disabled || used ? '' : ' cursor-pointer'}`}
               style={{ clipPath: `path('${geo.body}')` }}
+              onClick={() => startAutoTear(true)}
             >
               {image ? (
                 <div className="absolute overflow-hidden [top:var(--tt-inset)] [left:var(--tt-inset)] [width:calc(var(--tt-body-w)_-_var(--tt-inset)*2)] [height:calc(var(--tt-body-h)*var(--tt-span)_-_var(--tt-inset)*2)] [border-radius:var(--tt-art-radius)]">

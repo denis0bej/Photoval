@@ -1,6 +1,6 @@
 """Bulk-import a folder of photos/clips into a festival (demo data).
 
-    python scripts/seed.py --festival DEMO --dir ../seed_photos
+    python scripts/seed.py --festival DEMO26 --dir ../seed_photos
         [--name "Demo Fest"] [--start 2026-08-06] [--days 4]
 
 Folder layout (subfolders optional):
@@ -14,6 +14,7 @@ Files with real EXIF dates always keep them.
 import argparse
 import mimetypes
 import random
+import re
 import sys
 import uuid
 from datetime import datetime, timedelta
@@ -58,7 +59,9 @@ def main() -> None:
 
     storage.ensure_bucket()
     rng = random.Random(42)
-    code = args.festival.upper()
+    code = args.festival.strip().upper()
+    if not re.fullmatch(r"[A-Z0-9]{6}", code):
+        raise SystemExit("Festival code must be exactly 6 alphanumeric characters (e.g. DEMO26)")
     with SessionLocal() as db:
         f = db.scalar(select(Festival).where(Festival.code == code))
         if not f:

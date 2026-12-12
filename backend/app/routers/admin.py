@@ -1,3 +1,4 @@
+import re
 import secrets
 import uuid
 from datetime import datetime
@@ -19,6 +20,7 @@ from app.streaming import stream_object
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(require_admin)])
 
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O/1/I
+CODE_RE = re.compile(r"^[A-Z0-9]{6}$")
 AUDIO_EXT = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"}
 LOGO_EXT = {".jpg", ".jpeg", ".png", ".webp", ".svg", ".gif", ".heic", ".heif"}
 
@@ -58,7 +60,13 @@ def create_festival(
 ):
     if end_at <= start_at:
         raise HTTPException(422, "end_at must be after start_at")
-    norm_code = (code or "".join(secrets.choice(CODE_ALPHABET) for _ in range(6))).upper().strip()
+    raw_code = (code or "").strip().upper()
+    if raw_code:
+        if not CODE_RE.fullmatch(raw_code):
+            raise HTTPException(422, "Festival code must be exactly 6 alphanumeric characters")
+        norm_code = raw_code
+    else:
+        norm_code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(6))
     if db.scalar(select(Festival.id).where(Festival.code == norm_code)):
         raise HTTPException(409, "Code already taken")
     fid = uuid.uuid4()
