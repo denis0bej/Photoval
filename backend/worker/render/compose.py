@@ -15,7 +15,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from worker import ffmpeg_tools as ff
-from worker.render import fx
+from worker.render import fx, titles
 from worker.render.timeline import Segment, Timeline
 
 log = logging.getLogger(__name__)
@@ -246,14 +246,33 @@ class _VideoSource:
         self.cap.release()
 
 
+class _TitleSource:
+    """Animated title card (titles.py) over a freeze-frame of the neighbouring photo."""
+
+    def __init__(self, seg: Segment, stills: dict, index: int):
+        bg = None
+        if seg.bg_item is not None and seg.bg_item.id in stills:
+            still, focus = stills[seg.bg_item.id]
+            # exactly the frame the photo's own segment starts (or ends) with -> seamless hand-over
+            bg = ken_burns(still, seg.bg_p, seg.bg_seed, 1.0, 0.10, focus)
+        if bg is None:
+            bg = title_card("", "")  # no photo available: the dark gradient
+        beats = seg.beat_times or [i * seg.duration / 4 for i in range(4)]
+        self.seg = seg
+        self.card = titles.Card(seg.style or "slab", seg.text, seg.sub, seg.duration, beats, bg, seed=index)
+
+    def frame(self, t: float) -> np.ndarray:
+        return titles.render(self.card, min(max(t, 0.0), self.seg.duration))
+
+
 class _BlackSource:
     def frame(self, t: float) -> np.ndarray:
         return np.zeros((H, W, 3), np.uint8)
 
 
-def _source(seg: Segment, stills: dict, videos: dict):
+def _source(seg: Segment, stills: dict, videos: dict, index: int = 0):
     if seg.kind == "title":
-        return _StillSource(seg, title_card(seg.text, seg.sub), None, 0.04)
+        return _TitleSource(seg, stills, index)
     if seg.kind == "video" and seg.item and seg.item.id in videos:
         return _VideoSource(seg, videos[seg.item.id])
     if seg.item and seg.item.id in stills:
@@ -282,7 +301,7 @@ def frames(tl: Timeline, stills: dict, videos: dict) -> Iterator[np.ndarray]:
 
     def src(i: int):
         if i not in sources:
-            sources[i] = _source(segs[i], stills, videos)
+            sources[i] = _source(segs[i], stills, videos, i)
         return sources[i]
 
     def look(i: int, fi: int) -> np.ndarray:
