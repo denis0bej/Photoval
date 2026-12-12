@@ -555,8 +555,11 @@ export default function Admin() {
 
   return (
     <div className="pt-safe mx-auto max-w-lg px-4 pb-16">
-      <h1 className="mb-4 text-2xl font-black">
-        <span className="text-festival">Photoval</span> organizer
+      <h1 className="mb-4 flex items-center gap-2.5 text-2xl font-black">
+        <img src="/icon.svg" alt="" className="size-8 rounded-[9px]" />
+        <span>
+          <span className="text-festival">Photoval</span> organizer
+        </span>
       </h1>
       {festivals === null ? (
         <div className="flex flex-col gap-3">
