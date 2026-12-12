@@ -32,6 +32,26 @@ def _created() -> Mapped[datetime]:
     return mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class Organizer(Base):
+    """A festival organizer's account (separate from attendee `User` accounts)."""
+
+    __tablename__ = "organizers"
+    id: Mapped[uuid.UUID] = _uuid()
+    name: Mapped[str] = mapped_column(String(120))
+    email: Mapped[str] = mapped_column(String(254), unique=True, index=True)  # stored lowercased
+    password_hash: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = _created()
+
+
+class OrganizerSession(Base):
+    __tablename__ = "organizer_sessions"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organizer_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizers.id", ondelete="CASCADE"), index=True
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class Festival(Base):
     __tablename__ = "festivals"
     id: Mapped[uuid.UUID] = _uuid()
@@ -41,6 +61,9 @@ class Festival(Base):
     end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     timezone: Mapped[str] = mapped_column(String(64), default="Europe/Bucharest")
     cover_key: Mapped[str | None] = mapped_column(String(255))
+    organizer_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("organizers.id", ondelete="SET NULL"), index=True
+    )
     created_at: Mapped[datetime] = _created()
 
 
@@ -216,6 +239,8 @@ class Render(Base):
 
 
 __all__ = [
+    "Organizer",
+    "OrganizerSession",
     "Festival",
     "User",
     "Member",

@@ -8,6 +8,7 @@ import FindMe from "./pages/FindMe";
 import Gallery from "./pages/Gallery";
 import Join from "./pages/Join";
 import Me from "./pages/Me";
+import OrganizerAuth from "./pages/OrganizerAuth";
 import Story from "./pages/Story";
 import Upload from "./pages/Upload";
 import Viewer from "./pages/Viewer";
@@ -59,6 +60,8 @@ export default function App() {
       <Routes>
         <Route path="/f/:code" element={<JoinOrHome />} />
         <Route path="/admin" element={<Admin />} />
+        <Route path="/organizer/login" element={<OrganizerAuth key="login" mode="login" />} />
+        <Route path="/organizer/signup" element={<OrganizerAuth key="signup" mode="signup" />} />
         <Route element={<RequireSession />}>
           <Route element={<WithNav />}>
             <Route path="/" element={<Gallery />} />

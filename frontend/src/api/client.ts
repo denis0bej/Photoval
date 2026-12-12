@@ -16,6 +16,9 @@ import type {
   MediaPage,
   Member,
   MyFestivalOut,
+  Organizer,
+  OrganizerLoginIn,
+  OrganizerSignupIn,
   Phase,
   ProbeTarget,
   PlanOut,
@@ -29,7 +32,6 @@ import type {
 } from "./types";
 
 const SESSION_KEY = "pv_session";
-const ADMIN_KEY = "pv_admin_key";
 const FACE_PROFILE_PREFIX = "pv_face_profile:";
 
 export interface LocalFaceProfile {
@@ -113,27 +115,10 @@ export function saveSession(s: JoinOut | null) {
   }
 }
 
-export function getAdminKey(): string {
-  try {
-    return localStorage.getItem(ADMIN_KEY) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-export function setAdminKey(k: string) {
-  try {
-    localStorage.setItem(ADMIN_KEY, k);
-  } catch {
-    /* ignore */
-  }
-}
-
-async function request<T>(path: string, init: RequestInit = {}, admin = false): Promise<T> {
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   const s = loadSession();
   if (s?.token) headers.set("Authorization", `Bearer ${s.token}`);
-  if (admin) headers.set("X-Admin-Key", getAdminKey());
   if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
   const res = await fetch(`/api${path}`, { ...init, headers, credentials: "same-origin" });
   if (!res.ok) {
@@ -276,8 +261,18 @@ export const api = {
   render: (id: string) => request<RenderOut>(`/renders/${id}`),
   myRenders: () => request<RenderOut[]>("/me/renders"),
 
+  /** Organizer accounts. The session is an httpOnly cookie, so there is nothing to store here. */
+  organizer: {
+    signup: (body: OrganizerSignupIn) =>
+      request<Organizer>("/organizers/signup", { method: "POST", body: JSON.stringify(body) }),
+    login: (body: OrganizerLoginIn) =>
+      request<Organizer>("/organizers/login", { method: "POST", body: JSON.stringify(body) }),
+    logout: () => request<void>("/organizers/logout", { method: "POST" }),
+    me: () => request<Organizer>("/organizers/me"),
+  },
+
   admin: {
-    festivals: () => request<Festival[]>("/admin/festivals", {}, true),
+    festivals: () => request<Festival[]>("/admin/festivals"),
     createFestival: (body: FestivalCreate, logo: File) => {
       const form = new FormData();
       form.append("name", body.name);
@@ -286,43 +281,42 @@ export const api = {
       form.append("end_at", body.end_at);
       form.append("timezone", body.timezone);
       form.append("logo", logo, logo.name);
-      return request<Festival>("/admin/festivals", { method: "POST", body: form }, true);
+      return request<Festival>("/admin/festivals", { method: "POST", body: form });
     },
     uploadLogo: (festivalId: string, logo: File) => {
       const form = new FormData();
       form.append("logo", logo, logo.name);
-      return request<Festival>(`/admin/festivals/${festivalId}/logo`, { method: "POST", body: form }, true);
+      return request<Festival>(`/admin/festivals/${festivalId}/logo`, { method: "POST", body: form });
     },
     uploadTrack: (festivalId: string, file: File, title: string) => {
       const form = new FormData();
       form.append("file", file, file.name);
       form.append("title", title);
-      return request<TrackOut>(`/admin/festivals/${festivalId}/tracks`, { method: "POST", body: form }, true);
+      return request<TrackOut>(`/admin/festivals/${festivalId}/tracks`, { method: "POST", body: form });
     },
-    assets: (festivalId: string) => request<FestivalAssetOut[]>(`/admin/festivals/${festivalId}/assets`, {}, true),
+    assets: (festivalId: string) => request<FestivalAssetOut[]>(`/admin/festivals/${festivalId}/assets`),
     uploadAsset: (festivalId: string, file: File, kind: "sticker" | "frame") => {
       const form = new FormData();
       form.append("file", file, file.name);
       form.append("kind", kind);
-      return request<FestivalAssetOut>(`/admin/festivals/${festivalId}/assets`, { method: "POST", body: form }, true);
+      return request<FestivalAssetOut>(`/admin/festivals/${festivalId}/assets`, { method: "POST", body: form });
     },
     deleteAsset: (festivalId: string, assetId: string) =>
-      request<void>(`/admin/festivals/${festivalId}/assets/${assetId}`, { method: "DELETE" }, true),
-    events: (festivalId: string) => request<FestivalEventOut[]>(`/admin/festivals/${festivalId}/events`, {}, true),
+      request<void>(`/admin/festivals/${festivalId}/assets/${assetId}`, { method: "DELETE" }),
+    events: (festivalId: string) => request<FestivalEventOut[]>(`/admin/festivals/${festivalId}/events`),
     createEvent: (festivalId: string, body: FestivalEventIn) =>
-      request<FestivalEventOut>(
-        `/admin/festivals/${festivalId}/events`,
-        { method: "POST", body: JSON.stringify(body) },
-        true,
-      ),
+      request<FestivalEventOut>(`/admin/festivals/${festivalId}/events`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
     seedSampleEvents: (festivalId: string) =>
-      request<FestivalEventOut[]>(`/admin/festivals/${festivalId}/events/sample`, { method: "POST" }, true),
+      request<FestivalEventOut[]>(`/admin/festivals/${festivalId}/events/sample`, { method: "POST" }),
     deleteEvent: (festivalId: string, eventId: string) =>
-      request<void>(`/admin/festivals/${festivalId}/events/${eventId}`, { method: "DELETE" }, true),
+      request<void>(`/admin/festivals/${festivalId}/events/${eventId}`, { method: "DELETE" }),
     deleteTrack: (festivalId: string, trackId: string) =>
-      request<void>(`/admin/festivals/${festivalId}/tracks/${trackId}`, { method: "DELETE" }, true),
+      request<void>(`/admin/festivals/${festivalId}/tracks/${trackId}`, { method: "DELETE" }),
     recap: (festivalId: string) =>
-      request<RenderOut>(`/admin/festivals/${festivalId}/recap`, { method: "POST" }, true),
-    stats: (festivalId: string) => request<StatsOut>(`/admin/festivals/${festivalId}/stats`, {}, true),
+      request<RenderOut>(`/admin/festivals/${festivalId}/recap`, { method: "POST" }),
+    stats: (festivalId: string) => request<StatsOut>(`/admin/festivals/${festivalId}/stats`),
   },
 };

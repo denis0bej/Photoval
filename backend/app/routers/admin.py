@@ -10,26 +10,19 @@ from sqlalchemy.orm import Session
 
 from app import schemas, storage
 from app.access import render_out
-from app.auth import require_admin
+from app.auth import current_organizer, owned_festival
 from app.db import get_db
-from app.models import Face, Festival, FestivalAsset, FestivalEvent, Media, Member, Render, Track
+from app.models import Face, Festival, FestivalAsset, FestivalEvent, Media, Member, Organizer, Render, Track
 from app.queue import enqueue_render, enqueue_track
 from app.routers.festivals import festival_out
 from app.streaming import stream_object
 
-router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(current_organizer)])
 
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O/1/I
 CODE_RE = re.compile(r"^[A-Z0-9]{6}$")
 AUDIO_EXT = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"}
 LOGO_EXT = {".jpg", ".jpeg", ".png", ".webp", ".svg", ".gif", ".heic", ".heif"}
-
-
-def _festival(db: Session, festival_id: uuid.UUID) -> Festival:
-    f = db.get(Festival, festival_id)
-    if not f:
-        raise HTTPException(404, "Festival not found")
-    return f
 
 
 def track_out(t: Track) -> schemas.TrackOut:
@@ -63,6 +56,7 @@ def create_festival(
     timezone: str = Form("Europe/Bucharest"),
     code: str | None = Form(None, max_length=16),
     logo: UploadFile = File(...),
+    organizer: Organizer = Depends(current_organizer),
     db: Session = Depends(get_db),
 ):
     if end_at <= start_at:
@@ -86,6 +80,7 @@ def create_festival(
         end_at=end_at,
         timezone=timezone,
         cover_key=cover_key,
+        organizer_id=organizer.id,
     )
     db.add(f)
     db.commit()
@@ -94,11 +89,10 @@ def create_festival(
 
 @router.post("/festivals/{festival_id}/logo", response_model=schemas.FestivalOut)
 def upload_festival_logo(
-    festival_id: uuid.UUID,
     logo: UploadFile = File(...),
+    f: Festival = Depends(owned_festival),
     db: Session = Depends(get_db),
 ):
-    f = _festival(db, festival_id)
     f.cover_key = _store_logo(f.id, logo)
     db.commit()
     return festival_out(f)
@@ -130,8 +124,7 @@ def _normalize_asset(data: bytes, kind: str) -> bytes:
 
 
 @router.get("/festivals/{festival_id}/assets", response_model=list[schemas.FestivalAssetOut])
-def list_assets(festival_id: uuid.UUID, db: Session = Depends(get_db)):
-    f = _festival(db, festival_id)
+def list_assets(f: Festival = Depends(owned_festival), db: Session = Depends(get_db)):
     rows = db.scalars(
         select(FestivalAsset).where(FestivalAsset.festival_id == f.id).order_by(FestivalAsset.created_at)
     )
@@ -140,16 +133,15 @@ def list_assets(festival_id: uuid.UUID, db: Session = Depends(get_db)):
 
 @router.post("/festivals/{festival_id}/assets", response_model=schemas.FestivalAssetOut)
 def upload_asset(
-    festival_id: uuid.UUID,
     file: UploadFile = File(...),
     kind: str = Form("sticker"),
+    f: Festival = Depends(owned_festival),
     db: Session = Depends(get_db),
 ):
     """Organizer sticker (transparent PNG) or full-frame border (transparent centre) for the videos.
     Only one frame per festival: a new one replaces the old."""
     if kind not in ("sticker", "frame"):
         raise HTTPException(422, "kind must be 'sticker' or 'frame'")
-    f = _festival(db, festival_id)
     png = _normalize_asset(file.file.read(20 * 1024 * 1024), kind)
     if kind == "frame":
         for old in db.scalars(
@@ -164,9 +156,9 @@ def upload_asset(
 
 
 @router.delete("/festivals/{festival_id}/assets/{asset_id}", status_code=204)
-def delete_asset(festival_id: uuid.UUID, asset_id: uuid.UUID, db: Session = Depends(get_db)):
+def delete_asset(asset_id: uuid.UUID, f: Festival = Depends(owned_festival), db: Session = Depends(get_db)):
     a = db.get(FestivalAsset, asset_id)
-    if a and a.festival_id == festival_id:
+    if a and a.festival_id == f.id:
         db.delete(a)
         db.commit()
 
@@ -178,8 +170,7 @@ def event_out(ev: FestivalEvent) -> schemas.FestivalEventOut:
 
 
 @router.get("/festivals/{festival_id}/events", response_model=list[schemas.FestivalEventOut])
-def list_events(festival_id: uuid.UUID, db: Session = Depends(get_db)):
-    f = _festival(db, festival_id)
+def list_events(f: Festival = Depends(owned_festival), db: Session = Depends(get_db)):
     rows = db.scalars(
         select(FestivalEvent)
         .where(FestivalEvent.festival_id == f.id)
@@ -189,8 +180,11 @@ def list_events(festival_id: uuid.UUID, db: Session = Depends(get_db)):
 
 
 @router.post("/festivals/{festival_id}/events", response_model=schemas.FestivalEventOut)
-def create_event(festival_id: uuid.UUID, body: schemas.FestivalEventIn, db: Session = Depends(get_db)):
-    f = _festival(db, festival_id)
+def create_event(
+    body: schemas.FestivalEventIn,
+    f: Festival = Depends(owned_festival),
+    db: Session = Depends(get_db),
+):
     if body.end_at <= body.start_at:
         raise HTTPException(422, "end_at must be after start_at")
     ev = FestivalEvent(
@@ -206,9 +200,8 @@ def create_event(festival_id: uuid.UUID, body: schemas.FestivalEventIn, db: Sess
 
 
 @router.post("/festivals/{festival_id}/events/sample", response_model=list[schemas.FestivalEventOut])
-def seed_sample_events(festival_id: uuid.UUID, db: Session = Depends(get_db)):
+def seed_sample_events(f: Festival = Depends(owned_festival), db: Session = Depends(get_db)):
     """Populate 4 starter schedule events evenly spanning the festival dates for quick testing/demo."""
-    f = _festival(db, festival_id)
     total = (f.end_at - f.start_at).total_seconds()
     step = timedelta(seconds=max(total / 4, 3600))
     templates = [
@@ -229,26 +222,26 @@ def seed_sample_events(festival_id: uuid.UUID, db: Session = Depends(get_db)):
 
 
 @router.delete("/festivals/{festival_id}/events/{event_id}", status_code=204)
-def delete_event(festival_id: uuid.UUID, event_id: uuid.UUID, db: Session = Depends(get_db)):
+def delete_event(event_id: uuid.UUID, f: Festival = Depends(owned_festival), db: Session = Depends(get_db)):
     ev = db.get(FestivalEvent, event_id)
-    if ev and ev.festival_id == festival_id:
+    if ev and ev.festival_id == f.id:
         db.delete(ev)
         db.commit()
 
 
 @router.get("/festivals", response_model=list[schemas.FestivalOut])
-def list_festivals(db: Session = Depends(get_db)):
-    return [festival_out(f) for f in db.scalars(select(Festival).order_by(Festival.created_at.desc()))]
+def list_festivals(organizer: Organizer = Depends(current_organizer), db: Session = Depends(get_db)):
+    mine = select(Festival).where(Festival.organizer_id == organizer.id).order_by(Festival.created_at.desc())
+    return [festival_out(f) for f in db.scalars(mine)]
 
 
 @router.post("/festivals/{festival_id}/tracks", response_model=schemas.TrackOut)
 def upload_track(
-    festival_id: uuid.UUID,
     file: UploadFile = File(...),
     title: str = Form(""),
+    f: Festival = Depends(owned_festival),
     db: Session = Depends(get_db),
 ):
-    f = _festival(db, festival_id)
     ext = PurePath(file.filename or "").suffix.lower()
     if ext not in AUDIO_EXT:
         raise HTTPException(422, f"Unsupported audio type {ext!r}")
@@ -263,16 +256,15 @@ def upload_track(
 
 
 @router.delete("/festivals/{festival_id}/tracks/{track_id}", status_code=204)
-def delete_track(festival_id: uuid.UUID, track_id: uuid.UUID, db: Session = Depends(get_db)):
+def delete_track(track_id: uuid.UUID, f: Festival = Depends(owned_festival), db: Session = Depends(get_db)):
     t = db.get(Track, track_id)
-    if t and t.festival_id == festival_id:
+    if t and t.festival_id == f.id:
         db.delete(t)
         db.commit()
 
 
 @router.post("/festivals/{festival_id}/recap", response_model=schemas.RenderOut)
-def trigger_recap(festival_id: uuid.UUID, db: Session = Depends(get_db)):
-    f = _festival(db, festival_id)
+def trigger_recap(f: Festival = Depends(owned_festival), db: Session = Depends(get_db)):
     if not db.scalar(select(Track.id).where(Track.festival_id == f.id, Track.status == "ready").limit(1)):
         raise HTTPException(409, "Upload a music track first")
     r = Render(festival_id=f.id, member_id=None, kind="recap")
@@ -283,16 +275,21 @@ def trigger_recap(festival_id: uuid.UUID, db: Session = Depends(get_db)):
 
 
 @router.get("/renders/{render_id}/file")
-def recap_file(render_id: uuid.UUID, request: Request, db: Session = Depends(get_db)):
+def recap_file(
+    render_id: uuid.UUID,
+    request: Request,
+    organizer: Organizer = Depends(current_organizer),
+    db: Session = Depends(get_db),
+):
     r = db.get(Render, render_id)
-    if not r or not r.output_key:
+    f = r and db.get(Festival, r.festival_id)
+    if not f or f.organizer_id != organizer.id or not r.output_key:
         raise HTTPException(404, "Not ready")
     return stream_object(request, r.output_key)
 
 
 @router.get("/festivals/{festival_id}/stats", response_model=schemas.StatsOut)
-def stats(festival_id: uuid.UUID, db: Session = Depends(get_db)):
-    f = _festival(db, festival_id)
+def stats(f: Festival = Depends(owned_festival), db: Session = Depends(get_db)):
 
     def count(stmt) -> int:
         return db.scalar(stmt) or 0
