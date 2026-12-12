@@ -11,13 +11,20 @@ from app.auth import current_member, new_token
 from app.config import get_settings
 from app.db import get_db
 from app.models import Festival, Member
+from app.streaming import stream_object
 
 router = APIRouter(tags=["festivals"])
 
 
 def festival_out(f: Festival) -> schemas.FestivalOut:
     return schemas.FestivalOut(
-        id=f.id, name=f.name, code=f.code, start_at=f.start_at, end_at=f.end_at, timezone=f.timezone
+        id=f.id,
+        name=f.name,
+        code=f.code,
+        start_at=f.start_at,
+        end_at=f.end_at,
+        timezone=f.timezone,
+        logo_url=f"/api/festivals/{f.code}/logo" if f.cover_key else None,
     )
 
 
@@ -71,6 +78,14 @@ def me(
     if token:
         set_token_cookie(response, request, token)
     return schemas.JoinOut(token=token, member=member_out(member), festival=festival_out(f))
+
+
+@router.get("/festivals/{code}/logo")
+def festival_logo(code: str, request: Request, db: Session = Depends(get_db)):
+    f = get_festival_by_code(db, code)
+    if not f.cover_key:
+        raise HTTPException(404, "Festival has no logo")
+    return stream_object(request, f.cover_key)
 
 
 @router.get("/festivals/{code}/qr.png")
