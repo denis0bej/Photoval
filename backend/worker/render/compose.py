@@ -44,8 +44,10 @@ def font(size: int) -> ImageFont.FreeTypeFont:
 # ---------- composition ----------
 
 
-FACE_CROP_ASPECT = 4 / 5  # landscape photos with faces are trimmed to this (but always keep every face)
-NO_FACE_CROP_ASPECT = 1.0  # gentler for scenery / stage shots
+# Wide photos are trimmed towards 9:16 before going on the blurred background (decision: "blur, but crop a
+# bit"): photos with faces to 0.7 (every face is always kept), scenery/stage shots more gently to 0.85.
+FACE_CROP_ASPECT = 0.7
+NO_FACE_CROP_ASPECT = 0.85
 
 
 def smart_crop_box(
@@ -79,9 +81,41 @@ def _layout(
     _, _, cw, ch = crop
     target, aspect = out_w / out_h, cw / ch
     cover = abs(aspect - target) / target < 0.18
+    if cover and smart and face_boxes:
+        offsets = _face_cover_offsets(iw, ih, out_w, out_h, crop, face_boxes)
+        if offsets is not None:
+            s, ox, oy = offsets
+            return crop, True, s, ox, oy
+        cover = False  # the faces can't all fit a 9:16 window: show the whole photo on the blurred background
     s = max(out_w / cw, out_h / ch) if cover else min(out_w / cw, out_h / ch)
     fw, fh = (math.ceil(cw * s), math.ceil(ch * s)) if cover else (int(cw * s), int(ch * s))
     return crop, cover, s, (out_w - fw) // 2, (out_h - fh) // 2
+
+
+def _face_cover_offsets(
+    iw: int, ih: int, out_w: int, out_h: int, crop: tuple[int, int, int, int], face_boxes: list[list[float]]
+) -> tuple[float, int, int] | None:
+    """Cover crop centred on the size-weighted face centre (clamped to the image) instead of the image centre.
+    None if the faces (with a small margin) don't all fit inside the 9:16 window."""
+    x, y, cw, ch = crop
+    s = max(out_w / cw, out_h / ch)
+    fw, fh = math.ceil(cw * s), math.ceil(ch * s)
+
+    def px(v: float, size: int, off: int) -> float:  # normalized image coord -> scaled crop pixels
+        return (v * size - off) * s
+
+    wts = [max(1e-6, (b[2] - b[0]) * (b[3] - b[1])) for b in face_boxes]
+    cx = sum(px((b[0] + b[2]) / 2, iw, x) * w for b, w in zip(face_boxes, wts, strict=True)) / sum(wts)
+    cy = sum(px((b[1] + b[3]) / 2, ih, y) * w for b, w in zip(face_boxes, wts, strict=True)) / sum(wts)
+    ox = int(round(min(0, max(out_w - fw, out_w / 2 - cx))))
+    oy = int(round(min(0, max(out_h - fh, out_h / 2 - cy))))
+    margin = 0.03 * out_w
+    for b in face_boxes:
+        if px(b[0], iw, x) + ox < -margin or px(b[2], iw, x) + ox > out_w + margin:
+            return None
+        if px(b[1], ih, y) + oy < -margin or px(b[3], ih, y) + oy > out_h + margin:
+            return None
+    return s, ox, oy
 
 
 def compose(
