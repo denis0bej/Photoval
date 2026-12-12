@@ -226,8 +226,12 @@ def ingest(media_id: str) -> None:
             )
         except Exception as e:  # noqa: BLE001
             db.rollback()
+            prefix = f"{f.id}/{media_id}/"
             m = db.get(Media, uuid.UUID(media_id))
-            if m:
-                m.status, m.error = "failed", str(e)[:500]
-                db.commit()
+            if not m:  # the uploader deleted it while we were processing: not an error
+                storage.delete_prefix(prefix)  # drop previews we may have written after their delete
+                log.info("media %s was deleted during processing; cleaned up", media_id)
+                return
+            m.status, m.error = "failed", str(e)[:500]
+            db.commit()
             log.exception("ingest failed for %s", media_id)

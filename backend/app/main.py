@@ -11,6 +11,9 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    from worker.vision.runtime import disable_windows_power_throttling
+
+    disable_windows_power_throttling()  # face search runs on CPU in this process
     try:
         storage.ensure_bucket()
     except Exception:  # noqa: BLE001

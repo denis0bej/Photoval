@@ -13,6 +13,36 @@ from app.config import get_settings
 log = logging.getLogger(__name__)
 
 
+def disable_windows_power_throttling() -> None:
+    """Windows 11 may put long-running background processes (no window, e.g. our API and worker started
+    from a terminal) into EcoQoS: parked on efficiency cores at low clock, which made CPU face inference
+    ~10x slower. Opt this process out. No-op on other OSes or if the call fails."""
+    import sys
+
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class _Throttling(ctypes.Structure):
+            _fields_ = [
+                ("Version", wintypes.ULONG),
+                ("ControlMask", wintypes.ULONG),
+                ("StateMask", wintypes.ULONG),
+            ]
+
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.GetCurrentProcess.restype = wintypes.HANDLE
+        k.SetProcessInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        k.SetProcessInformation.restype = wintypes.BOOL
+        state = _Throttling(1, 0x1, 0x0)  # EXECUTION_SPEED throttling: never
+        if not k.SetProcessInformation(k.GetCurrentProcess(), 4, ctypes.byref(state), ctypes.sizeof(state)):
+            log.warning("could not disable EcoQoS (error %s)", ctypes.get_last_error())
+    except Exception:  # noqa: BLE001
+        log.warning("could not disable EcoQoS", exc_info=True)
+
+
 @lru_cache
 def torch_device() -> str:
     import torch
