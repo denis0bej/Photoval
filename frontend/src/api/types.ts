@@ -13,6 +13,11 @@ export interface Festival {
   logo_url: string | null;
 }
 
+export interface PublicUrlOut {
+  url: string;
+  is_tunnel: boolean;
+}
+
 export interface Organizer {
   id: string;
   name: string;

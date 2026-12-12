@@ -20,6 +20,11 @@ class FestivalOut(BaseModel):
     logo_url: str | None = None
 
 
+class PublicUrlOut(BaseModel):
+    url: str
+    is_tunnel: bool
+
+
 class OrganizerSignupIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     email: str = Field(max_length=254, pattern=r"^\s*[^@\s]+@[^@\s]+\.[^@\s]+\s*$")

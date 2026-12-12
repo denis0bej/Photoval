@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api/client";
-import type { Festival, FestivalAssetOut, FestivalEventOut, Organizer, StatsOut } from "../api/types";
+import type { Festival, FestivalAssetOut, FestivalEventOut, Organizer, PublicUrlOut, StatsOut } from "../api/types";
 import { Button, ErrorNote, Spinner } from "../components/Ui";
 import WarpText from "../components/WarpText";
 import { usePoll } from "../hooks/usePoll";
@@ -355,17 +355,20 @@ function FestivalSchedule({ f }: { f: Festival }) {
 
 function FestivalPanel({ f, onUpdated }: { f: Festival; onUpdated: (updated: Festival) => void }) {
   const [stats, setStats] = useState<StatsOut | null>(null);
+  const [publicUrl, setPublicUrl] = useState<PublicUrlOut | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [logoVersion, setLogoVersion] = useState(0);
   const refresh = useCallback(() => {
     api.admin.stats(f.id).then(setStats).catch((e) => setError(e.message));
+    api.publicUrl().then(setPublicUrl).catch(() => {});
   }, [f.id]);
   useEffect(refresh, [refresh]);
   const busy = !!stats && (stats.tracks.some((t) => t.status !== "ready" && t.status !== "failed") || stats.recaps.some((r) => r.status === "pending" || r.status === "running"));
   usePoll(refresh, 2500, busy);
 
-  const joinUrl = `${location.origin}/f/${f.code}`;
+  const baseOrigin = publicUrl?.url ?? location.origin;
+  const joinUrl = `${baseOrigin}/f/${f.code}`;
 
   async function onTrack(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -439,9 +442,24 @@ function FestivalPanel({ f, onUpdated }: { f: Festival; onUpdated: (updated: Fes
           letterSpacing="-0.06em"
           lineHeight={0.9}
         />
-        <img src={`/api/festivals/${f.code}/qr.png`} alt="Join QR code" className="w-56 rounded-2xl bg-white p-2" />
+        <img
+          src={`/api/festivals/${f.code}/qr.png?u=${encodeURIComponent(baseOrigin)}`}
+          alt="Join QR code"
+          className="w-56 rounded-2xl bg-white p-2"
+        />
         <div className="text-4xl font-black tracking-[0.3em]">{f.code}</div>
         <div className="break-all text-xs text-muted">{joinUrl}</div>
+        {publicUrl && (
+          <div
+            className={`rounded-full px-3 py-1 text-[11px] font-semibold ${
+              publicUrl.is_tunnel ? "bg-emerald-500/15 text-emerald-300" : "bg-amber-500/15 text-amber-200"
+            }`}
+          >
+            {publicUrl.is_tunnel
+              ? "Public tunnel QR active — phones can scan this"
+              : "Local URL only — start with -Tunnel or set PUBLIC_URL for phones"}
+          </div>
+        )}
         <div className="mt-1 flex flex-wrap justify-center gap-2">
           <Link
             to={`/f/${f.code}`}

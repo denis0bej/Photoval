@@ -41,6 +41,12 @@ class Settings(BaseSettings):
     seed_organizer_email: str = "demo@photoval.local"
     seed_organizer_password: str = ""  # empty = the script generates one and saves it to .env
 
+    # Public base URL encoded into join QR codes (e.g. https://xxxx.trycloudflare.com).
+    # Empty = read live URL from `data/tunnel_url.txt` (written by start.ps1 -Tunnel / start.sh --tunnel),
+    # falling back to the incoming request's Host / X-Forwarded-Host header.
+    public_url: str = ""
+    public_url_file: Path = REPO_ROOT / "data" / "tunnel_url.txt"
+
 
 @lru_cache
 def get_settings() -> Settings:
