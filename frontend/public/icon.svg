@@ -1,46 +1,30 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Photoval</title>
   <defs>
-    <!-- Cut P only on its top bar where V emerges over P after passing through the hole -->
-    <mask id="p-top-cut">
-      <rect width="512" height="512" fill="#ffffff" />
-      <path
-        d="M154 82 L197 186"
-        stroke="#000000"
-        stroke-width="72"
-        stroke-linecap="round"
-      />
-    </mask>
-
-    <!-- Cut V only on P's bottom bar so P stays completely whole at the bottom -->
-    <mask id="v-bottom-cut">
-      <rect width="512" height="512" fill="#ffffff" />
-      <path
-        d="M86 270 H202 A84 84 0 0 0 286 186"
-        stroke="#000000"
-        stroke-width="72"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      />
-    </mask>
+    <radialGradient id="bg" cx="50%" cy="42%" r="70%">
+      <stop offset="0" stop-color="#2b1652"/>
+      <stop offset="0.65" stop-color="#1a0e33"/>
+      <stop offset="1" stop-color="#110922"/>
+    </radialGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.10"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="p" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffb21e"/>
+      <stop offset="1" stop-color="#ff8a00"/>
+    </linearGradient>
+    <linearGradient id="v" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#7a3df0"/>
+      <stop offset="1" stop-color="#b24dff"/>
+    </linearGradient>
   </defs>
-
-  <!-- P (whole at the bottom, masked only at top where V crosses over) -->
-  <path
-    d="M86 430 V102 H202 A84 84 0 0 1 202 270 H86"
-    stroke="#ffffff"
-    stroke-width="52"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    mask="url(#p-top-cut)"
-  />
-
-  <!-- V (goes under P's bottom bar, passes through P's hole, and emerges over P's top bar) -->
-  <path
-    d="M154 82 L300 430 L426 82"
-    stroke="#ffffff"
-    stroke-width="52"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    mask="url(#v-bottom-cut)"
-  />
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect width="512" height="512" rx="112" fill="url(#sheen)"/>
+  <g transform="translate(0.0 -12.0) scale(1.0)">
+  <!-- P: one rounded stroke, stem up into a clockwise bowl -->
+  <path d="M140 418 V 232 A 88 88 0 1 1 140 302" fill="none" stroke="url(#p)" stroke-width="64" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- V: left arm crosses the P's bowl, slightly see-through -->
+  <path d="M258 196 L 326 356 L 392 132" fill="none" stroke="url(#v)" stroke-width="64" stroke-linecap="round" stroke-linejoin="round" opacity="0.92"/>
+  </g>
 </svg>
