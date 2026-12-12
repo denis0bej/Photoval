@@ -8,8 +8,7 @@ from app import schemas
 from app.access import render_out
 from app.auth import current_member
 from app.db import get_db
-from app.models import Render, Track
-from app.models import Member
+from app.models import Member, Render, Track
 from app.queue import enqueue_render
 from app.streaming import stream_object
 
@@ -19,7 +18,9 @@ ACTIVE = ("pending", "running")
 
 
 @router.post("/renders", response_model=schemas.RenderOut)
-def create_render(body: schemas.RenderIn, member: Member = Depends(current_member), db: Session = Depends(get_db)):
+def create_render(
+    body: schemas.RenderIn, member: Member = Depends(current_member), db: Session = Depends(get_db)
+):
     if body.kind != "collage":
         has_track = db.scalar(
             select(Track.id).where(Track.festival_id == member.festival_id, Track.status == "ready").limit(1)
@@ -27,7 +28,9 @@ def create_render(body: schemas.RenderIn, member: Member = Depends(current_membe
         if not has_track:
             raise HTTPException(409, "The organizer hasn't uploaded festival music yet")
     active = db.scalar(
-        select(Render).where(Render.member_id == member.id, Render.kind == body.kind, Render.status.in_(ACTIVE))
+        select(Render).where(
+            Render.member_id == member.id, Render.kind == body.kind, Render.status.in_(ACTIVE)
+        )
     )
     if active:
         return render_out(active)
@@ -56,7 +59,10 @@ def get_render(render_id: uuid.UUID, member: Member = Depends(current_member), d
 
 @router.get("/renders/{render_id}/file")
 def render_file(
-    render_id: uuid.UUID, request: Request, member: Member = Depends(current_member), db: Session = Depends(get_db)
+    render_id: uuid.UUID,
+    request: Request,
+    member: Member = Depends(current_member),
+    db: Session = Depends(get_db),
 ):
     r = _visible_render(db, render_id, member)
     if not r.output_key:

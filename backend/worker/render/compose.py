@@ -97,7 +97,9 @@ def _ease(p: float) -> float:
     return 0.5 - 0.5 * math.cos(math.pi * min(1.0, max(0.0, p)))
 
 
-def ken_burns(still: np.ndarray, p: float, seed: int, extra_zoom: float = 1.0, strength: float = 0.10) -> np.ndarray:
+def ken_burns(
+    still: np.ndarray, p: float, seed: int, extra_zoom: float = 1.0, strength: float = 0.10
+) -> np.ndarray:
     """Subpixel zoom/pan over a still that is STILL_SCALE× the canvas (or 1× for title cards)."""
     hs, ws = still.shape[:2]
     rng = np.random.default_rng(seed)
@@ -175,13 +177,43 @@ def render(
         raise ValueError("Empty timeline")
     duration = total / FPS
     cmd = [
-        ff.binary("ffmpeg"), "-y", "-loglevel", "error",
-        "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
-        "-ss", f"{tl.audio_start:.3f}", "-t", f"{duration:.3f}", "-i", str(track),
-        "-map", "0:v", "-map", "1:a",
-        "-af", f"afade=t=in:d=0.25,afade=t=out:st={max(0, duration - 1.5):.3f}:d=1.5",
-        *ff.h264_args(21), "-r", str(FPS), "-c:a", "aac", "-b:a", "192k",
-        "-shortest", "-movflags", "+faststart", str(out),
+        ff.binary("ffmpeg"),
+        "-y",
+        "-loglevel",
+        "error",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "bgr24",
+        "-s",
+        f"{W}x{H}",
+        "-r",
+        str(FPS),
+        "-i",
+        "-",
+        "-ss",
+        f"{tl.audio_start:.3f}",
+        "-t",
+        f"{duration:.3f}",
+        "-i",
+        str(track),
+        "-map",
+        "0:v",
+        "-map",
+        "1:a",
+        "-af",
+        f"afade=t=in:d=0.25,afade=t=out:st={max(0, duration - 1.5):.3f}:d=1.5",
+        *ff.h264_args(21),
+        "-r",
+        str(FPS),
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-shortest",
+        "-movflags",
+        "+faststart",
+        str(out),
     ]
     with tempfile.TemporaryFile() as err:
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=err)

@@ -1,6 +1,7 @@
 """Bulk-import a folder of photos/clips into a festival (demo data).
 
-    python scripts/seed.py --festival DEMO --dir ../seed_photos [--name "Demo Fest"] [--start 2026-08-06] [--days 4]
+    python scripts/seed.py --festival DEMO --dir ../seed_photos
+        [--name "Demo Fest"] [--start 2026-08-06] [--days 4]
 
 Folder layout (subfolders optional):
     seed_photos/pre/*.jpg      → files without EXIF get a synthetic date before the festival

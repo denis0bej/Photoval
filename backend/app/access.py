@@ -20,11 +20,7 @@ def visible_media(member: Member) -> ColumnElement[bool]:
 
 def get_visible_media(db: Session, media_id: uuid.UUID, member: Member) -> Media:
     m = db.get(Media, media_id)
-    if (
-        not m
-        or m.festival_id != member.festival_id
-        or (m.is_private and m.uploader_id != member.id)
-    ):
+    if not m or m.festival_id != member.festival_id or (m.is_private and m.uploader_id != member.id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
     return m
 

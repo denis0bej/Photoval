@@ -39,7 +39,9 @@ def create_festival(body: schemas.FestivalCreate, db: Session = Depends(get_db))
     code = (body.code or "".join(secrets.choice(CODE_ALPHABET) for _ in range(6))).upper().strip()
     if db.scalar(select(Festival.id).where(Festival.code == code)):
         raise HTTPException(409, "Code already taken")
-    f = Festival(name=body.name, code=code, start_at=body.start_at, end_at=body.end_at, timezone=body.timezone)
+    f = Festival(
+        name=body.name, code=code, start_at=body.start_at, end_at=body.end_at, timezone=body.timezone
+    )
     db.add(f)
     db.commit()
     return festival_out(f)
@@ -116,7 +118,9 @@ def stats(festival_id: uuid.UUID, db: Session = Depends(get_db)):
     return schemas.StatsOut(
         members=count(select(func.count(Member.id)).where(Member.festival_id == f.id)),
         media=count(select(func.count(Media.id)).where(Media.festival_id == f.id)),
-        media_ready=count(select(func.count(Media.id)).where(Media.festival_id == f.id, Media.status == "ready")),
+        media_ready=count(
+            select(func.count(Media.id)).where(Media.festival_id == f.id, Media.status == "ready")
+        ),
         faces=count(select(func.count(Face.id)).join(Media).where(Media.festival_id == f.id)),
         by_phase={str(k): v for k, v in by_phase.items() if k},
         tracks=[track_out(t) for t in db.scalars(select(Track).where(Track.festival_id == f.id))],

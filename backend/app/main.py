@@ -18,7 +18,13 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Photoval API", version="0.1.0", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json")
+app = FastAPI(
+    title="Photoval API",
+    version="0.1.0",
+    lifespan=lifespan,
+    docs_url="/api/docs",
+    openapi_url="/api/openapi.json",
+)
 
 for r in (festivals.router, media.router, search.router, tags.router, renders.router, admin.router):
     app.include_router(r, prefix="/api")

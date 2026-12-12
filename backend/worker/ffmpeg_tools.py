@@ -25,10 +25,14 @@ def binary(name: str) -> str:
 
 def run(args: list[str], timeout: float = 900) -> subprocess.CompletedProcess:
     cmd = [binary(args[0]), *args[1:]]
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, encoding="utf-8", errors="replace")
+    proc = subprocess.run(
+        cmd, capture_output=True, text=True, timeout=timeout, encoding="utf-8", errors="replace"
+    )
     if proc.returncode != 0:
         log.error("ffmpeg failed: %s\n%s", " ".join(cmd[:12]), proc.stderr[-3000:])
-        raise RuntimeError(f"{args[0]} failed: {proc.stderr.strip().splitlines()[-1] if proc.stderr else '?'}")
+        raise RuntimeError(
+            f"{args[0]} failed: {proc.stderr.strip().splitlines()[-1] if proc.stderr else '?'}"
+        )
     return proc
 
 
@@ -60,8 +64,19 @@ def probe(path: Path) -> dict:
 def has_nvenc() -> bool:
     try:
         run(
-            ["ffmpeg", "-hide_banner", "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.1",
-             "-c:v", "h264_nvenc", "-f", "null", "-"],
+            [
+                "ffmpeg",
+                "-hide_banner",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=black:s=256x256:d=0.1",
+                "-c:v",
+                "h264_nvenc",
+                "-f",
+                "null",
+                "-",
+            ],
             timeout=30,
         )
         return True
@@ -72,5 +87,16 @@ def has_nvenc() -> bool:
 
 def h264_args(quality: int = 23) -> list[str]:
     if has_nvenc():
-        return ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", str(quality), "-b:v", "0", "-pix_fmt", "yuv420p"]
+        return [
+            "-c:v",
+            "h264_nvenc",
+            "-preset",
+            "p5",
+            "-cq",
+            str(quality),
+            "-b:v",
+            "0",
+            "-pix_fmt",
+            "yuv420p",
+        ]
     return ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(quality), "-pix_fmt", "yuv420p"]

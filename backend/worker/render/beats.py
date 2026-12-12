@@ -54,7 +54,12 @@ def process_track(track_id: str) -> None:
                 wav = Path(td) / "track.wav"  # decode via ffmpeg: robust for mp3/m4a on Windows
                 ff.run(["ffmpeg", "-y", "-i", str(src), "-ac", "1", "-ar", "22050", str(wav)])
                 res = analyze_beats(wav)
-            t.duration, t.bpm, t.beats, t.downbeats = res["duration"], res["bpm"], res["beats"], res["downbeats"]
+            t.duration, t.bpm, t.beats, t.downbeats = (
+                res["duration"],
+                res["bpm"],
+                res["beats"],
+                res["downbeats"],
+            )
             t.status = "ready"
             db.commit()
             log.info("track %s: %.1f bpm, %d beats", t.title, t.bpm, len(t.beats))

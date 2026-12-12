@@ -29,9 +29,7 @@ class Candidate:
         return self.score + (ME_BONUS if self.has_me else 0.0)
 
 
-def mmr_select(
-    cands: list[Candidate], n: int, dedupe: float = 0.92, lam: float = 0.75
-) -> list[Candidate]:
+def mmr_select(cands: list[Candidate], n: int, dedupe: float = 0.92, lam: float = 0.75) -> list[Candidate]:
     """Greedy Maximal Marginal Relevance with a hard near-duplicate cutoff."""
     if n <= 0 or not cands:
         return []

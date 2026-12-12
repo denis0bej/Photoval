@@ -74,7 +74,9 @@ def face_search(
     del emb
     media = {
         m.id: m
-        for m in db.scalars(select(Media).options(selectinload(Media.uploader)).where(Media.id.in_(best.keys())))
+        for m in db.scalars(
+            select(Media).options(selectinload(Media.uploader)).where(Media.id.in_(best.keys()))
+        )
     }
     matches = [
         schemas.FaceMatch(media=media_out(media[mid], member), similarity=round(sim, 3), face_id=fid)
@@ -126,7 +128,9 @@ def add_appearances(
     allowed = set(db.scalars(select(Media.id).where(visible_media(member), Media.id.in_(body.media_ids))))
     existing = set(
         db.scalars(
-            select(Appearance.media_id).where(Appearance.member_id == member.id, Appearance.media_id.in_(allowed))
+            select(Appearance.media_id).where(
+                Appearance.member_id == member.id, Appearance.media_id.in_(allowed)
+            )
         )
     )
     for mid in allowed - existing:
@@ -135,7 +139,9 @@ def add_appearances(
 
 
 @router.delete("/appearances/{media_id}", status_code=204)
-def remove_appearance(media_id: uuid.UUID, member: Member = Depends(current_member), db: Session = Depends(get_db)):
+def remove_appearance(
+    media_id: uuid.UUID, member: Member = Depends(current_member), db: Session = Depends(get_db)
+):
     a = db.get(Appearance, (member.id, media_id))
     if a:
         db.delete(a)

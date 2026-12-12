@@ -34,12 +34,18 @@ def test_member_bonus_changes_order():
 def test_allocate_respects_availability_and_redistributes():
     alloc = allocate(10, {"pre": 1, "during": 20, "post": 2}, {"pre": 0.25, "during": 0.55, "post": 0.2})
     assert alloc == {"pre": 1, "during": 7, "post": 2}
-    assert sum(allocate(100, {"pre": 3, "during": 4, "post": 5}, {"pre": 1, "during": 1, "post": 1}).values()) == 12
+    assert (
+        sum(allocate(100, {"pre": 3, "during": 4, "post": 5}, {"pre": 1, "during": 1, "post": 1}).values())
+        == 12
+    )
 
 
 def test_select_per_phase_is_chronological():
     rng = np.random.default_rng(0)
-    cands = [cand(float(rng.random()), rng.normal(size=8), "during", minutes=int(rng.integers(0, 500))) for _ in range(30)]
+    cands = [
+        cand(float(rng.random()), rng.normal(size=8), "during", minutes=int(rng.integers(0, 500)))
+        for _ in range(30)
+    ]
     out = select_per_phase(cands, 10, {"pre": 0.25, "during": 0.55, "post": 0.2})
     times = [c.taken_at for c in out["during"]]
     assert len(times) == 10 and times == sorted(times)

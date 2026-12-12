@@ -36,7 +36,9 @@ class Timeline:
         return self.segments[-1].t1 if self.segments else 0.0
 
 
-def pick_audio_start(beats: list[float], downbeats: list[float], track_len: float, target: float, at: float) -> float:
+def pick_audio_start(
+    beats: list[float], downbeats: list[float], track_len: float, target: float, at: float
+) -> float:
     """First downbeat at/after `at` of the track that still leaves `target` seconds of music."""
     latest = max(0.0, track_len - target - 0.5)
     want = min(track_len * at, latest)

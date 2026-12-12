@@ -12,9 +12,9 @@ import numpy as np
 from sqlalchemy import or_, select
 
 from app import storage
+from app.config import get_settings
 from app.db import SessionLocal
 from app.models import Appearance, Face, Festival, Media, Render, Track
-from app.config import get_settings
 from worker.ingest.images import open_image, to_bgr
 from worker.render import compose
 from worker.render.collage import make_collage
@@ -32,7 +32,9 @@ class UserFacingError(Exception):
 
 
 def load_candidates(db, r: Render) -> list[Candidate]:
-    q = select(Media).where(Media.festival_id == r.festival_id, Media.status == "ready", Media.clip_emb.is_not(None))
+    q = select(Media).where(
+        Media.festival_id == r.festival_id, Media.status == "ready", Media.clip_emb.is_not(None)
+    )
     mine: set[uuid.UUID] = set()
     if r.member_id is None:  # recap: public only
         q = q.where(Media.is_private.is_(False))
@@ -45,7 +47,9 @@ def load_candidates(db, r: Render) -> list[Candidate]:
     media = list(db.scalars(q))
     boxes: dict[uuid.UUID, list] = defaultdict(list)
     if media:
-        for mid, bbox in db.execute(select(Face.media_id, Face.bbox).where(Face.media_id.in_([m.id for m in media]))):
+        for mid, bbox in db.execute(
+            select(Face.media_id, Face.bbox).where(Face.media_id.in_([m.id for m in media]))
+        ):
             boxes[mid].append(bbox)
     return [
         Candidate(
@@ -129,8 +133,15 @@ def _run(db, r: Render, tmp: Path) -> tuple[str, str]:
     if r.kind in ("story", "recap"):
         chapters = select_per_phase(cands, 40 if r.kind == "recap" else 30, STORY_WEIGHTS, dedupe)
         title = f.name if r.kind == "recap" else "My " + f.name
-        tl = build_story(chapters, track.beats, track.downbeats, track.duration, title, _subtitle(f),
-                         target=60 if r.kind == "recap" else 50)
+        tl = build_story(
+            chapters,
+            track.beats,
+            track.downbeats,
+            track.duration,
+            title,
+            _subtitle(f),
+            target=60 if r.kind == "recap" else 50,
+        )
         items = [c for p in chapters.values() for c in p]
     else:  # hype: festival phase only (fall back to everything if too few)
         during = [c for c in cands if c.phase == "during"]

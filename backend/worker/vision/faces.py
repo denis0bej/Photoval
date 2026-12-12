@@ -105,7 +105,9 @@ class SCRFD:
                 continue
             c = centers[pos]
             b = bbox_preds[pos]
-            boxes = np.stack([c[:, 0] - b[:, 0], c[:, 1] - b[:, 1], c[:, 0] + b[:, 2], c[:, 1] + b[:, 3]], axis=-1)
+            boxes = np.stack(
+                [c[:, 0] - b[:, 0], c[:, 1] - b[:, 1], c[:, 0] + b[:, 2], c[:, 1] + b[:, 3]], axis=-1
+            )
             k = kps_preds[pos].reshape(-1, 5, 2) + c[:, None, :]
             scores_l.append(scores[pos])
             boxes_l.append(boxes / scale)
@@ -148,7 +150,9 @@ class FaceAnalyzer:
         self.rec = ArcFace()
         self._lock = threading.Lock()
 
-    def analyze(self, img_bgr: np.ndarray, min_score: float = 0.6, min_size_px: int = 24) -> list[DetectedFace]:
+    def analyze(
+        self, img_bgr: np.ndarray, min_score: float = 0.6, min_size_px: int = 24
+    ) -> list[DetectedFace]:
         with self._lock:
             faces = [
                 f

@@ -100,7 +100,11 @@ def list_media(
         q = q.where(Media.phase == phase)
     if mine:
         q = q.where(Media.uploader_id == member.id)
-    q = q.order_by(func.coalesce(Media.taken_at, Media.created_at).desc(), Media.id).offset(offset).limit(PAGE_SIZE + 1)
+    q = (
+        q.order_by(func.coalesce(Media.taken_at, Media.created_at).desc(), Media.id)
+        .offset(offset)
+        .limit(PAGE_SIZE + 1)
+    )
     rows = list(db.scalars(q))
     next_cursor = str(offset + PAGE_SIZE) if len(rows) > PAGE_SIZE else None
     return schemas.MediaPage(items=[media_out(m, member) for m in rows[:PAGE_SIZE]], next_cursor=next_cursor)
@@ -129,7 +133,9 @@ def patch_media(
 
 
 @router.delete("/media/{media_id}", status_code=204)
-def delete_media(media_id: uuid.UUID, member: Member = Depends(current_member), db: Session = Depends(get_db)):
+def delete_media(
+    media_id: uuid.UUID, member: Member = Depends(current_member), db: Session = Depends(get_db)
+):
     m = get_own_media(db, media_id, member)
     prefix = f"{m.festival_id}/{m.id}/"
     db.delete(m)
@@ -150,4 +156,3 @@ def media_file(
     if not key:
         raise HTTPException(404, "Not processed yet")
     return stream_object(request, key)
-

@@ -25,12 +25,14 @@ def _assert_on_grid(tl):
     for s in tl.segments:
         assert round(s.t0, 3) in rel and round(s.t1, 3) in rel
         assert s.t1 > s.t0
-    for a, b in zip(tl.segments, tl.segments[1:]):
+    for a, b in zip(tl.segments, tl.segments[1:], strict=False):
         assert abs(a.t1 - b.t0) < 1e-6  # contiguous, no gaps
 
 
 def test_story_cuts_on_beats_and_hits_target_length():
-    tl = build_story({"pre": items(5, "pre"), "during": items(15), "post": items(4, "post")}, BEATS, DOWN, 180, "UNTOLD")
+    tl = build_story(
+        {"pre": items(5, "pre"), "during": items(15), "post": items(4, "post")}, BEATS, DOWN, 180, "UNTOLD"
+    )
     _assert_on_grid(tl)
     assert 35 <= tl.duration <= 62
     assert tl.segments[0].kind == "title" and tl.segments[-1].kind == "title"

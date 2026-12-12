@@ -45,7 +45,9 @@ def get_festival(code: str, db: Session = Depends(get_db)):
 
 
 @router.post("/festivals/{code}/join", response_model=schemas.JoinOut)
-def join(code: str, body: schemas.JoinIn, response: Response, request: Request, db: Session = Depends(get_db)):
+def join(
+    code: str, body: schemas.JoinIn, response: Response, request: Request, db: Session = Depends(get_db)
+):
     f = get_festival_by_code(db, code)
     token, token_hash = new_token()
     m = Member(festival_id=f.id, nickname=body.nickname.strip(), token_hash=token_hash)
@@ -56,7 +58,12 @@ def join(code: str, body: schemas.JoinIn, response: Response, request: Request, 
 
 
 @router.get("/me", response_model=schemas.JoinOut)
-def me(request: Request, response: Response, member: Member = Depends(current_member), db: Session = Depends(get_db)):
+def me(
+    request: Request,
+    response: Response,
+    member: Member = Depends(current_member),
+    db: Session = Depends(get_db),
+):
     """Validates the stored token and re-syncs the cookie (e.g. after switching festivals)."""
     f = db.get(Festival, member.festival_id)
     auth = request.headers.get("authorization", "")

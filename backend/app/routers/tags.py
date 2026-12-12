@@ -31,7 +31,10 @@ def _visible_face(db: Session, face_id: uuid.UUID, member: Member) -> Face:
 
 @router.post("/faces/{face_id}/tag", response_model=schemas.FaceOut)
 def tag_face(
-    face_id: uuid.UUID, body: schemas.TagIn, member: Member = Depends(current_member), db: Session = Depends(get_db)
+    face_id: uuid.UUID,
+    body: schemas.TagIn,
+    member: Member = Depends(current_member),
+    db: Session = Depends(get_db),
 ):
     f = _visible_face(db, face_id, member)
     tagged = db.get(Member, body.member_id)

@@ -33,9 +33,7 @@ VIBE_NEGATIVE = [
     "a photo of a pocket or a finger covering the lens",
 ]
 
-AESTHETIC_URL = (
-    "https://github.com/christophschuhmann/improved-aesthetic-predictor/raw/main/sac+logos+ava1-l14-linearMSE.pth"
-)
+AESTHETIC_URL = "https://github.com/christophschuhmann/improved-aesthetic-predictor/raw/main/sac+logos+ava1-l14-linearMSE.pth"
 
 
 class AestheticMLP(torch.nn.Module):

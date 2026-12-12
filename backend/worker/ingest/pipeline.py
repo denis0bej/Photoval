@@ -143,9 +143,22 @@ def _ingest_video(m: Media, f: Festival, src: Path, tmp: Path) -> list[Face]:
 
     proxy = tmp / "proxy.mp4"
     ff.run(
-        ["ffmpeg", "-y", "-i", str(src),
-         "-vf", "scale=w='if(lt(iw,ih),720,-2)':h='if(lt(iw,ih),-2,720)',fps=30",
-         *ff.h264_args(24), "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(proxy)]
+        [
+            "ffmpeg",
+            "-y",
+            "-i",
+            str(src),
+            "-vf",
+            "scale=w='if(lt(iw,ih),720,-2)':h='if(lt(iw,ih),-2,720)',fps=30",
+            *ff.h264_args(24),
+            "-c:a",
+            "aac",
+            "-b:a",
+            "128k",
+            "-movflags",
+            "+faststart",
+            str(proxy),
+        ]
     )
     m.proxy_key = f"{m.festival_id}/{m.id}/proxy.mp4"
     storage.put_path(m.proxy_key, proxy, "video/mp4")
@@ -203,7 +216,14 @@ def ingest(media_id: str) -> None:
             db.add_all(faces)
             m.status = "ready"
             db.commit()
-            log.info("ingested %s %s: phase=%s score=%.3f faces=%d", m.kind, m.id, m.phase, m.score or 0, len(faces))
+            log.info(
+                "ingested %s %s: phase=%s score=%.3f faces=%d",
+                m.kind,
+                m.id,
+                m.phase,
+                m.score or 0,
+                len(faces),
+            )
         except Exception as e:  # noqa: BLE001
             db.rollback()
             m = db.get(Media, uuid.UUID(media_id))
