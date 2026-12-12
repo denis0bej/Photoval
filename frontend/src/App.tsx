@@ -1,4 +1,5 @@
 import { Navigate, Outlet, Route, Routes } from "react-router-dom";
+import Aurora from "./components/Aurora";
 import { BottomNav } from "./components/BottomNav";
 import { Spinner } from "./components/Ui";
 import { useSession } from "./hooks/useSession";
@@ -33,21 +34,43 @@ function WithNav() {
 
 export default function App() {
   return (
-    <Routes>
-      <Route path="/f/:code" element={<JoinOrHome />} />
-      <Route path="/admin" element={<Admin />} />
-      <Route element={<RequireSession />}>
-        <Route element={<WithNav />}>
-          <Route path="/" element={<Gallery />} />
-          <Route path="/find" element={<FindMe />} />
-          <Route path="/story" element={<Story />} />
-          <Route path="/me" element={<Me />} />
+    <div className="relative min-h-dvh isolate">
+      <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden" aria-hidden="true">
+        <div className="relative h-[600px] w-full">
+          <Aurora
+            colorStops={["#75380e", "#321761", "#20115d"]}
+            amplitude={1}
+            blend={0.5}
+            height={0.45}
+            speed={1}
+            glow={0.6}
+            scale={1}
+            brightness={1}
+            layers={1}
+            direction="top"
+            opacity={1}
+            mouseInteraction
+            intro
+            lightMode={false}
+          />
+        </div>
+      </div>
+      <Routes>
+        <Route path="/f/:code" element={<JoinOrHome />} />
+        <Route path="/admin" element={<Admin />} />
+        <Route element={<RequireSession />}>
+          <Route element={<WithNav />}>
+            <Route path="/" element={<Gallery />} />
+            <Route path="/find" element={<FindMe />} />
+            <Route path="/story" element={<Story />} />
+            <Route path="/me" element={<Me />} />
+          </Route>
+          <Route path="/upload" element={<Upload />} />
+          <Route path="/m/:id" element={<Viewer />} />
         </Route>
-        <Route path="/upload" element={<Upload />} />
-        <Route path="/m/:id" element={<Viewer />} />
-      </Route>
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </div>
   );
 }
 
