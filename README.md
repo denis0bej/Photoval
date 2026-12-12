@@ -18,6 +18,9 @@ Built in 24h at a hackathon with free, open-source, locally hosted tools: React 
 ## Quickstart
 
 ```powershell
+.\start.ps1 -Tunnel                        # everything in one go (or double-click start.cmd)
+
+# or step by step:
 copy .env.example .env
 docker compose up -d                       # Postgres+pgvector, Redis, SeaweedFS, Caddy
 # backend + worker + frontend: see AGENTS.md §11

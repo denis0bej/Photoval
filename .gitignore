@@ -30,3 +30,6 @@ Thumbs.db
 .idea/
 .vscode/
 .claude/settings.local.json
+
+# vite cache
+frontend/.vite/
