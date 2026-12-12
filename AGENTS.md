@@ -222,7 +222,7 @@ Auth: member token in `Authorization: Bearer <token>`. Admin endpoints need a lo
 | `POST /search/face/probe` (live frame + `target` + `consent=true`) | Live Revolut-style verification probe: fast SCRFD landmark framing & head-turn yaw check (`center` → `side_any` → opposite side); embeds via ArcFace only when the pose passes. Frames & vectors live strictly in memory |
 | `POST /search/face/vectors` (`{vectors, consent: true}`) | One-tap refresh using on-device face vectors (1–5 × 512-d). Never persisted or logged server-side |
 | `POST /search/face/discoverable` (`{discoverable, vectors?, consent}`) · `POST /search/face/hide-me` (selfie) | Toggle face-search discoverability ON/OFF (`members.discoverable` + sets `search_blocked` on matching & tagged faces; vectors live strictly in memory). New uploads matching already-blocked gallery faces are auto-blocked on ingest |
-| `POST /appearances` `{media_ids}` · `GET /me/photos` | "Add to my photos" / list them |
+| `POST /appearances` `{media_ids}` · `GET /me/photos` · `GET /me/photos/download` | "Add to my photos" / list them / download all visible originals as a `.zip` (`ZIP_STORED`, enforces `visible_media`) |
 | `GET /members?q=` | Prefix nickname autocomplete (returns `[]` when `q` is empty; never dumps all members) |
 | `POST /faces/{id}/tag` `{member_id}` · `DELETE /faces/{id}/tag` · `GET /me/tagged` | Tag / untag (also creates an `appearances` row) / list photos where others tagged you |
 | `GET /me/wrapped` | Personal Festival Wrapped: persona, stats, top co-appearing squad members (who you appeared with most), best shot, and what you were doing during each organizer `festival_event` (or automatic time-of-day chapters if no schedule is configured) |
@@ -254,6 +254,7 @@ Design rules:
 - Works one-handed.
 - Dark theme by default (festival at night).
 - Visual system: Obsidian `#09090b` / Graphite `#141417`–`#1e1e23` dark palette with `#8a2be2` → `#ffa500` gradient accent, minimalist `PV` monogram app icon (`frontend/public/icon.svg`), SF Pro Display font, WebGL2 `Aurora` background, WebGL `WarpText` festival titles, and unified glass `PillNav` bottom dock with centered `+` Upload button.
+- Desktop mode: attendee pages, bottom sheets, and viewer/modal action bars center cleanly in a phone-like `max-w-lg` column over the full-bleed `Aurora` background (leaving `<640px` phone layouts untouched), and `Viewer` adds `←`/`→`/`Esc` keyboard shortcuts and desktop prev/next buttons.
 - Loading, empty and error states on every screen.
 
 1. **Join**: enter the 6-character code in React Bits `CodeSlots` (no submit button; auto-redirects on valid code, red error slots + warning below on invalid code) or open via QR `/f/{code}` → pick a nickname → tear the React Bits `TearTicket` pass showing the festival logo and chosen nickname on the stub (works identically via drag or click/tap; waits 1s after tear before entering).
@@ -267,7 +268,7 @@ Design rules:
    - Reject videos over 15s client-side.
    - Per-file progress and a private toggle.
 4. **Viewer**:
-   - Full-screen with swipe between items, "I'm in this", favorite heart, download, and owner private/delete controls.
+   - Full-screen with swipe between items (plus `←`/`→`/`Esc` keyboard shortcuts and desktop prev/next arrows), "I'm in this", favorite heart, download, and owner private/delete controls.
 5. **Find me**:
    - **Allow face search** ON/OFF toggle (`POST /search/face/discoverable`), also available on **Me**.
    - Consent sheet → **Revolut-style fullscreen live front-camera verification (`getUserMedia`)** with real-time SCRFD landmark pose tracking via `POST /search/face/probe` (no photo upload picker). Automatically guides and verifies **Center → Left → Opposite side** with live oval ring color/progress, framing prompts (`Move closer`, `Center your face`, `Turn slightly left`, `Turn to the other side`), haptic feedback, and a green verified checkmark. Shows a clear HTTPS/permission prompt if the live camera is unavailable instead of silently opening an image uploader.
@@ -277,7 +278,7 @@ Design rules:
    - **Festival Wrapped** banner (also accessible from **Me**) opens a fullscreen tap/swipe Spotify-Wrapped-style story deck showing your festival persona, key stats, **Your Festival Duo!** (detected via shared `appearances` or automatic face-embedding clustering — no tagging required), **what you were doing during each festival event** (matched to organizer schedule slots or auto time-of-day chapters), AI top shot, and a canvas-generated shareable PNG summary card.
    - Buttons: **Story / Hype edit / Collage** → a sheet: photo filters (with live counts) and the music (Auto or a festival track with a ▶ 10 s preview) → **Preview photos** (✕ to remove, long-press + drag to reorder; each edit re-fits the beat and updates the length) → Create.
    - Live progress (poll every 2s) → player → share via the Web Share API (file) or download.
-7. **Me**: "Photos of me" / "Favorites" / "My uploads" tabs, quick **Wrapped** button, **Allow face search** toggle, leave the festival on this device.
+7. **Me**: "Photos of me" (with **Download all** `.zip` export) / "Favorites" / "My uploads" tabs, quick **Wrapped** button, **Allow face search** toggle, right-side **My festivals** switcher drawer, sign out on this device.
 8. **Organizer landing** `/landing` (public, responsive for phone and desktop; linked from the code-entry screen as "Organizing a festival?"): hero with **List your festival** (→ signup) and log in, how it works, and what the festival gets (crowd uploads, branding, shareable videos, Find me, private uploads). Visuals are CSS mock-ups; it only advertises features that work today.
 9. **Admin** `/admin` (organizer login at `/organizer/login`, signup at `/organizer/signup`): shows only your festivals; create a festival (requires uploading a festival logo photo; custom codes must be 6-char `[A-Z0-9]{6}` or left blank to auto-generate), replace festival logo, show its QR, upload tracks, upload video stickers / a border frame, manage **Schedule & events (Wrapped)** (plus 1-tap sample schedule), trigger and view the recap, see stats.
 

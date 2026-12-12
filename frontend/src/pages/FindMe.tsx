@@ -563,24 +563,26 @@ export default function FindMe() {
       {/* Fullscreen Revolut-style live face scanner */}
       {scannerOpen && (
         <div className="fixed inset-0 z-50 flex flex-col bg-black">
-          <div className="pt-safe flex items-center justify-between px-4 pb-3">
-            <div>
-              <div className="text-base font-bold">
-                {mode === "search"
-                  ? "Live face verification"
-                  : mode === "hide"
-                    ? "Verify face to hide"
-                    : "Verify face to allow search"}
+          <div className="pt-safe px-4 pb-3">
+            <div className="mx-auto flex w-full max-w-lg items-center justify-between">
+              <div>
+                <div className="text-base font-bold">
+                  {mode === "search"
+                    ? "Live face verification"
+                    : mode === "hide"
+                      ? "Verify face to hide"
+                      : "Verify face to allow search"}
+                </div>
+                <div className="text-xs text-muted">
+                  {mode === "search"
+                    ? `Step ${Math.min(capturedSteps + 1, 3)} of 3 · automatic capture`
+                    : "Look straight at the camera"}
+                </div>
               </div>
-              <div className="text-xs text-muted">
-                {mode === "search"
-                  ? `Step ${Math.min(capturedSteps + 1, 3)} of 3 · automatic capture`
-                  : "Look straight at the camera"}
-              </div>
+              <button onClick={stopScanner} className="flex size-11 items-center justify-center rounded-full bg-white/10" aria-label="Close scanner">
+                <IconX />
+              </button>
             </div>
-            <button onClick={stopScanner} className="flex size-11 items-center justify-center rounded-full bg-white/10" aria-label="Close scanner">
-              <IconX />
-            </button>
           </div>
 
           {cameraError ? (

@@ -2,19 +2,27 @@
 server (no DB, no disk, no logs). When `return_profile=true`, the computed vectors are returned to
 the caller so the user's phone can store them locally in localStorage for one-tap refreshes."""
 
+import logging
+import shutil
+import tempfile
 import uuid
+import zipfile
+from pathlib import PurePath
 
 import numpy as np
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session, selectinload
 
-from app import schemas
+from app import schemas, storage
 from app.access import favorited_ids, media_out, visible_media
 from app.auth import current_member
 from app.config import get_settings
 from app.db import get_db
-from app.models import FACE_DIM, Appearance, Face, Media, Member
+from app.models import FACE_DIM, Appearance, Face, Festival, Media, Member
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(tags=["search"])
 
@@ -393,3 +401,73 @@ def my_photos(member: Member = Depends(current_member), db: Session = Depends(ge
     )
     favs = favorited_ids(db, member, [m.id for m in rows])
     return [media_out(m, member, is_favorited=m.id in favs) for m in rows]
+
+
+def _archive_name(idx: int, m: Media) -> str:
+    dt = m.taken_at or m.created_at
+    ts = dt.strftime("%Y-%m-%d_%H-%M-%S") if dt else "photo"
+    ext = PurePath(m.key).suffix.lower() or (".mp4" if m.kind == "video" else ".jpg")
+    return f"{idx:03d}_{ts}{ext}"
+
+
+@router.get("/me/photos/download")
+def download_my_photos(member: Member = Depends(current_member), db: Session = Depends(get_db)):
+    """Stream a ZIP archive of every visible original in the member's 'Photos of me'."""
+    rows = list(
+        db.scalars(
+            select(Media)
+            .join(Appearance, Appearance.media_id == Media.id)
+            .where(Appearance.member_id == member.id, visible_media(member), Media.status == "ready")
+            .order_by(Media.taken_at.desc().nulls_last(), Media.created_at.desc())
+        )
+    )
+    if not rows:
+        raise HTTPException(404, "No photos of you to download")
+
+    festival = db.get(Festival, member.festival_id)
+    code = (festival.code.lower() if festival else "festival").strip()
+    zip_name = f"photoval-{code}-photos-of-me.zip"
+
+    tmp = tempfile.SpooledTemporaryFile(max_size=16 * 1024 * 1024)
+    added = 0
+    try:
+        with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_STORED) as zf:
+            for idx, m in enumerate(rows, start=1):
+                try:
+                    obj = storage.get_stream(m.key)
+                    body = obj["Body"]
+                    try:
+                        with zf.open(_archive_name(idx, m), "w") as dst:
+                            shutil.copyfileobj(body, dst, length=256 * 1024)
+                        added += 1
+                    finally:
+                        body.close()
+                except Exception:  # noqa: BLE001
+                    log.warning("skipping missing media object %s in zip download", m.key)
+    except Exception:
+        tmp.close()
+        raise
+
+    if added == 0:
+        tmp.close()
+        raise HTTPException(404, "No downloadable files found")
+
+    tmp.seek(0, 2)
+    size = tmp.tell()
+    tmp.seek(0)
+
+    def stream():
+        try:
+            while chunk := tmp.read(256 * 1024):
+                yield chunk
+        finally:
+            tmp.close()
+
+    return StreamingResponse(
+        stream(),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{zip_name}"',
+            "Content-Length": str(size),
+        },
+    )

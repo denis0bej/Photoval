@@ -2,11 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, faceProfileKey, loadFaceProfile } from "../api/client";
 import type { MediaOut, MyFestivalOut } from "../api/types";
-import { IconCheck, IconGrid, IconQr, IconSparkle, IconX } from "../components/Icons";
+import { IconCheck, IconDownload, IconGrid, IconQr, IconSparkle, IconX } from "../components/Icons";
 import { MediaGrid } from "../components/MediaGrid";
 import { QrScannerModal } from "../components/QrScannerModal";
 import { Button, Empty, ErrorNote, Spinner } from "../components/Ui";
 import { useSession } from "../hooks/useSession";
+import { setGalleryOrder } from "./galleryOrder";
 
 type MeTab = "of-me" | "favorites" | "uploads";
 
@@ -17,6 +18,8 @@ export default function Me() {
   const [items, setItems] = useState<MediaOut[] | null>(null);
   const [toggling, setToggling] = useState(false);
   const [visError, setVisError] = useState<string | null>(null);
+  const [downloadingAll, setDownloadingAll] = useState(false);
+  const [dlError, setDlError] = useState<string | null>(null);
 
   // Right-side "My festivals" drawer
   const [festivalsOpen, setFestivalsOpen] = useState(false);
@@ -31,6 +34,7 @@ export default function Me() {
 
   useEffect(() => {
     setItems(null);
+    setDlError(null);
     const p =
       tab === "of-me"
         ? api.myPhotos()
@@ -39,6 +43,23 @@ export default function Me() {
           : api.media({ mine: true }).then((r) => r.items);
     p.then(setItems).catch(() => setItems([]));
   }, [tab, currentFestivalId]);
+
+  useEffect(() => {
+    if (items) setGalleryOrder(items.filter((m) => m.status === "ready").map((m) => m.id));
+  }, [items]);
+
+  async function downloadAll() {
+    if (downloadingAll) return;
+    setDownloadingAll(true);
+    setDlError(null);
+    try {
+      await api.downloadMyPhotos();
+    } catch (err) {
+      setDlError((err as Error).message || "Could not download photos");
+    } finally {
+      setDownloadingAll(false);
+    }
+  }
 
   const loadMyFestivals = useCallback(() => {
     setFestError(null);
@@ -173,7 +194,28 @@ export default function Me() {
             }
           />
         ) : (
-          <MediaGrid items={items} onFavoriteChange={handleFavoriteChange} />
+          <>
+            {tab === "of-me" && (
+              <div className="mb-2.5 flex flex-col gap-2 px-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-muted">
+                    {items.length} item{items.length === 1 ? "" : "s"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void downloadAll()}
+                    disabled={downloadingAll}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-ink-2 px-3.5 text-xs font-semibold text-white transition hover:bg-ink-3 active:scale-95 disabled:opacity-50"
+                  >
+                    {downloadingAll ? <Spinner className="size-3.5" /> : <IconDownload width={14} height={14} />}
+                    {downloadingAll ? "Preparing ZIP…" : "Download all"}
+                  </button>
+                </div>
+                {dlError && <ErrorNote error={dlError} />}
+              </div>
+            )}
+            <MediaGrid items={items} onFavoriteChange={handleFavoriteChange} />
+          </>
         )}
       </div>
 

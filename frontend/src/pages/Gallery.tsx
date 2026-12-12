@@ -61,7 +61,7 @@ export default function Gallery() {
   }, [cursor, loading, load]);
 
   return (
-    <div>
+    <div className="mx-auto max-w-lg">
       <header className="pt-safe sticky top-0 z-30 rounded-b-[32px] border-b border-white/[0.08] bg-ink/45 px-4 pb-3 shadow-[0_12px_32px_-16px_rgba(0,0,0,0.65)] backdrop-blur-xl">
         {session?.festival.name && (
           <WarpText

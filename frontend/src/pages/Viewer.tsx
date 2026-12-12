@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import type { MediaDetail } from "../api/types";
@@ -23,10 +23,25 @@ export default function Viewer() {
   }, [id]);
 
   const idx = galleryOrder.indexOf(id);
-  const go = (delta: number) => {
-    const next = galleryOrder[idx + delta];
-    if (idx >= 0 && next) nav(`/m/${next}`, { replace: true });
-  };
+  const hasPrev = idx > 0;
+  const hasNext = idx >= 0 && idx < galleryOrder.length - 1;
+  const go = useCallback(
+    (delta: number) => {
+      const next = galleryOrder[idx + delta];
+      if (idx >= 0 && next) nav(`/m/${next}`, { replace: true });
+    },
+    [idx, nav],
+  );
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "ArrowLeft") go(-1);
+      else if (e.key === "ArrowRight") go(1);
+      else if (e.key === "Escape") nav(-1);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [go, nav]);
 
   async function togglePrivate() {
     if (!m) return;
@@ -70,30 +85,65 @@ export default function Viewer() {
         touch.current = null;
       }}
     >
-      <header className="pt-safe absolute inset-x-0 top-0 z-10 flex items-center gap-2 bg-gradient-to-b from-black/80 to-transparent px-2 pb-6">
-        <button onClick={() => nav(-1)} className="flex size-11 items-center justify-center" aria-label="Back">
-          <IconBack />
-        </button>
-        {m && (
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-sm font-semibold">{m.uploader.nickname}</div>
-            <div className="text-xs text-white/60">
-              {m.phase ? PHASE_LABEL[m.phase] : ""}
-              {m.taken_at ? ` · ${new Date(m.taken_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` : ""}
+      <header className="pt-safe absolute inset-x-0 top-0 z-10 bg-gradient-to-b from-black/80 to-transparent px-2 pb-6">
+        <div className="mx-auto flex w-full max-w-lg items-center gap-2">
+          <button onClick={() => nav(-1)} className="flex size-11 items-center justify-center" aria-label="Back">
+            <IconBack />
+          </button>
+          {m && (
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm font-semibold">{m.uploader.nickname}</div>
+              <div className="text-xs text-white/60">
+                {m.phase ? PHASE_LABEL[m.phase] : ""}
+                {m.taken_at ? ` · ${new Date(m.taken_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` : ""}
+              </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </header>
 
       <div className="relative flex flex-1 items-center justify-center overflow-hidden">
+        {hasPrev && (
+          <button
+            type="button"
+            onClick={() => go(-1)}
+            aria-label="Previous photo"
+            className="absolute left-4 z-10 hidden size-11 items-center justify-center rounded-full border border-white/15 bg-black/55 text-white backdrop-blur-md transition hover:bg-black/80 active:scale-95 sm:flex"
+          >
+            <IconBack />
+          </button>
+        )}
+        {hasNext && (
+          <button
+            type="button"
+            onClick={() => go(1)}
+            aria-label="Next photo"
+            className="absolute right-4 z-10 hidden size-11 items-center justify-center rounded-full border border-white/15 bg-black/55 text-white backdrop-blur-md transition hover:bg-black/80 active:scale-95 sm:flex"
+          >
+            <span className="inline-flex rotate-180">
+              <IconBack />
+            </span>
+          </button>
+        )}
         {error && <ErrorNote error={error} />}
         {!m && !error && <Spinner />}
         {m && (
           <div className="relative inline-block">
             {m.kind === "video" && m.video_url ? (
-              <video src={m.video_url} poster={m.large_url ?? undefined} controls playsInline autoPlay className="block max-h-[78dvh] max-w-[100vw]" />
+              <video
+                src={m.video_url}
+                poster={m.large_url ?? undefined}
+                controls
+                playsInline
+                autoPlay
+                className="block max-h-[78dvh] max-w-[100vw] sm:max-w-[min(88vw,860px)] sm:rounded-2xl"
+              />
             ) : (
-              <img src={m.large_url ?? ""} alt="" className="block max-h-[78dvh] max-w-[100vw]" />
+              <img
+                src={m.large_url ?? ""}
+                alt=""
+                className="block max-h-[78dvh] max-w-[100vw] sm:max-w-[min(88vw,860px)] sm:rounded-2xl"
+              />
             )}
           </div>
         )}
@@ -101,7 +151,7 @@ export default function Viewer() {
 
       {m && (
         <footer className="pb-safe bg-gradient-to-t from-black via-black/90 to-transparent px-4 pt-6">
-          <div className="flex gap-2">
+          <div className="mx-auto flex w-full max-w-lg gap-2">
             <Button variant="ghost" className="flex-1" onClick={addToMine} disabled={saved}>
               {saved ? "Added ✓" : "I'm in this"}
             </Button>
