@@ -1,11 +1,19 @@
 import imageCompression from "browser-image-compression";
 import exifr from "exifr";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { CameraModal, type CapturedMedia } from "../components/CameraModal";
 import { IconCamera, IconLock, IconPhotos, IconPlay, IconX } from "../components/Icons";
 import { Button, ErrorNote } from "../components/Ui";
+import { useOfflineSync } from "../hooks/useOfflineSync";
+import { useSession } from "../hooks/useSession";
+import {
+  enqueueOfflineUploads,
+  isLikelyOfflineError,
+  removeOfflineUpload,
+  type OfflineUploadItem,
+} from "../lib/offlineQueue";
 
 const MAX_VIDEO_S = 15;
 const BATCH = 4;
@@ -72,12 +80,27 @@ async function shrink(file: File): Promise<File> {
 
 export default function Upload() {
   const nav = useNavigate();
+  const { session } = useSession();
+  const { isOnline, queuedItems, syncing, syncError, syncNow } = useOfflineSync();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [picked, setPicked] = useState<Picked[]>([]);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [isPrivate, setPrivate] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [queuedPreviews, setQueuedPreviews] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    const urls: Record<string, string> = {};
+    for (const q of queuedItems) {
+      urls[q.id] = URL.createObjectURL(q.blob);
+    }
+    setQueuedPreviews(urls);
+    return () => {
+      for (const u of Object.values(urls)) URL.revokeObjectURL(u);
+    };
+  }, [queuedItems]);
 
   async function onPick(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? []);
@@ -113,19 +136,70 @@ export default function Upload() {
   const valid = picked.filter((p) => !p.error);
   const lastPicked = picked.length > 0 ? picked[picked.length - 1] : null;
 
+  async function queuePickedOffline(items: Picked[], note: string) {
+    const festivalId = session?.festival.id;
+    if (!festivalId) {
+      setError("No active festival session.");
+      return;
+    }
+    const prepared: OfflineUploadItem[] = await Promise.all(
+      items.map(async (p) => {
+        const takenAt = p.kind === "photo" ? await readTakenAt(p.file) : null;
+        const file = p.kind === "photo" ? await shrink(p.file) : p.file;
+        return {
+          id: p.id,
+          festivalId,
+          blob: file,
+          filename: file.name,
+          contentType: file.type || "application/octet-stream",
+          kind: p.kind,
+          duration: p.duration,
+          takenAt,
+          isPrivate,
+          createdAt: new Date().toISOString(),
+          error: null,
+        };
+      }),
+    );
+    await enqueueOfflineUploads(prepared);
+    setPicked([]);
+    setProgress(null);
+    setNotice(note);
+  }
+
   async function upload() {
     setError(null);
+    setNotice(null);
     setProgress(0);
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      await queuePickedOffline(
+        valid,
+        `Saved ${valid.length} ${valid.length === 1 ? "item" : "items"} offline — will auto-upload when back online.`,
+      );
+      return;
+    }
     try {
       const rejected: string[] = [];
       for (let i = 0; i < valid.length; i += BATCH) {
         const batch = valid.slice(i, i + BATCH);
-        const takenAt = await Promise.all(batch.map((p) => (p.kind === "photo" ? readTakenAt(p.file) : null)));
-        const files = await Promise.all(batch.map((p) => (p.kind === "photo" ? shrink(p.file) : p.file)));
-        const res = await api.upload(files, takenAt, isPrivate, (f) =>
-          setProgress((i + f * batch.length) / valid.length),
-        );
-        rejected.push(...res.rejected);
+        try {
+          const takenAt = await Promise.all(batch.map((p) => (p.kind === "photo" ? readTakenAt(p.file) : null)));
+          const files = await Promise.all(batch.map((p) => (p.kind === "photo" ? shrink(p.file) : p.file)));
+          const res = await api.upload(files, takenAt, isPrivate, (f) =>
+            setProgress((i + f * batch.length) / valid.length),
+          );
+          rejected.push(...res.rejected);
+        } catch (batchErr) {
+          if (isLikelyOfflineError(batchErr)) {
+            const remaining = valid.slice(i);
+            await queuePickedOffline(
+              remaining,
+              `Connection dropped — saved ${remaining.length} ${remaining.length === 1 ? "item" : "items"} in offline queue.`,
+            );
+            return;
+          }
+          throw batchErr;
+        }
       }
       setProgress(1);
       if (rejected.length) setError(`Skipped: ${rejected.join(", ")}`);
@@ -141,6 +215,11 @@ export default function Upload() {
       <header className="pt-safe px-4 pb-2">
         <div className="text-xs uppercase tracking-wider text-muted">Upload</div>
         <h1 className="text-2xl font-black">Add photos &amp; clips</h1>
+        {!isOnline && (
+          <div className="mt-2 rounded-2xl border border-amber-400/35 bg-amber-400/15 px-3.5 py-2.5 text-xs font-medium text-amber-100">
+            You&apos;re offline — picked photos and clips will stay safely in the offline queue and upload automatically once connection returns.
+          </div>
+        )}
       </header>
 
       <input
@@ -278,8 +357,65 @@ export default function Upload() {
         )}
 
         <div className="mt-3 w-full max-w-[310px]">
-          <ErrorNote error={error} />
+          <ErrorNote error={error ?? syncError} />
+          {notice && (
+            <div className="mt-2 rounded-xl border border-emerald-400/30 bg-emerald-500/15 px-3.5 py-2.5 text-xs text-emerald-100">
+              {notice}
+            </div>
+          )}
         </div>
+
+        {queuedItems.length > 0 && (
+          <div className="mt-5 w-full rounded-3xl border border-amber-400/30 bg-ink-2 p-4">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div>
+                <div className="text-sm font-bold">Queued offline ({queuedItems.length})</div>
+                <div className="text-[11px] text-muted">
+                  {syncing
+                    ? "Syncing with festival…"
+                    : isOnline
+                      ? "Ready to sync to gallery"
+                      : "Waiting for connection"}
+                </div>
+              </div>
+              {isOnline && (
+                <button
+                  type="button"
+                  disabled={syncing}
+                  onClick={() => void syncNow()}
+                  className="bg-festival h-8 shrink-0 rounded-full px-3 text-xs font-bold text-white disabled:opacity-50"
+                >
+                  {syncing ? "Syncing…" : "Sync now"}
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-4 gap-2">
+              {queuedItems.map((q) => (
+                <div key={q.id} className="relative aspect-square overflow-hidden rounded-xl bg-ink-3">
+                  {queuedPreviews[q.id] &&
+                    (q.kind === "video" ? (
+                      <video src={queuedPreviews[q.id]} muted playsInline className="size-full object-cover" />
+                    ) : (
+                      <img src={queuedPreviews[q.id]} alt="" className="size-full object-cover" />
+                    ))}
+                  {q.isPrivate && (
+                    <span className="absolute left-1 top-1 rounded-full bg-black/70 p-0.5">
+                      <IconLock width={10} height={10} />
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void removeOfflineUpload(q.id)}
+                    aria-label="Remove queued item"
+                    className="absolute right-1 top-1 flex size-5 items-center justify-center rounded-full bg-black/70"
+                  >
+                    <IconX width={11} height={11} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Floating upload action sits cleanly above the 5-button BottomNav once items are ready */}
@@ -292,7 +428,7 @@ export default function Upload() {
               </div>
             )}
             <Button className="w-full" onClick={upload} disabled={!valid.length} loading={progress !== null && progress < 1}>
-              Upload {valid.length || ""} {valid.length === 1 ? "item" : "items"}
+              {isOnline ? "Upload" : "Save offline"} {valid.length || ""} {valid.length === 1 ? "item" : "items"}
             </Button>
           </div>
         </div>

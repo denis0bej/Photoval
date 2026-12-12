@@ -14,6 +14,7 @@ __pycache__/
 # node
 node_modules/
 dist/
+renderer/build/
 
 # data / models / media
 seed_photos/

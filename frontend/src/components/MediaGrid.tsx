@@ -2,7 +2,7 @@ import { useEffect, useState, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import type { MediaOut } from "../api/types";
-import { IconCheck, IconHeart, IconLock, IconPlay } from "./Icons";
+import { IconCheck, IconHeart, IconLock, IconPlay, IconVerified } from "./Icons";
 import { Spinner } from "./Ui";
 
 export function MediaTile({
@@ -64,6 +64,15 @@ export function MediaTile({
       {m.is_private && (
         <span className="absolute left-2 top-2 rounded-full bg-black/60 p-1">
           <IconLock width={12} height={12} />
+        </span>
+      )}
+      {m.uploader.is_official && (
+        <span
+          title="Official photographer"
+          aria-label="Official photographer"
+          className="pointer-events-none absolute bottom-2 left-2 z-10 flex size-7 items-center justify-center rounded-full bg-black/55 shadow-md backdrop-blur-md"
+        >
+          <IconVerified width={18} height={18} />
         </span>
       )}
       {onToggle ? (

@@ -8,6 +8,7 @@ $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
 $backend = Join-Path $root "backend"
 $frontend = Join-Path $root "frontend"
+$renderer = Join-Path $root "renderer"
 $venv = Join-Path $backend ".venv"
 $scripts = Join-Path $venv "Scripts"
 $python = Join-Path $scripts "python.exe"
@@ -15,7 +16,7 @@ $python = Join-Path $scripts "python.exe"
 function Step($text) { Write-Host "`n==> $text" -ForegroundColor Magenta }
 function Assert-Ok($what) { if ($LASTEXITCODE -ne 0) { throw "$what failed (exit code $LASTEXITCODE)" } }
 
-$needed = @("docker", "py", "npm", "ffmpeg")
+$needed = @("docker", "py", "node", "npm", "ffmpeg")
 if ($Tunnel) { $needed += "cloudflared" }
 foreach ($tool in $needed) {
     if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { throw "'$tool' is not on PATH (see AGENTS.md section 11)" }
@@ -56,6 +57,20 @@ if (-not (Test-Path "$frontend\node_modules")) {
     Set-Location $frontend
     npm install
     Assert-Ok "npm install"
+}
+
+Step "Remotion renderer"
+if (Test-Path "$renderer\package.json") {
+    if (-not (Test-Path "$renderer\node_modules")) {
+        Set-Location $renderer
+        npm.cmd ci
+        Assert-Ok "renderer npm ci"
+    }
+    if (-not (Test-Path "$renderer\build\index.html")) {
+        Set-Location $renderer
+        npm.cmd run build
+        Assert-Ok "renderer build"
+    }
 }
 
 Step "Database migrations"

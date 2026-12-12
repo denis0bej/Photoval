@@ -128,6 +128,7 @@ def admin_requests(festival_id: str, render_id: str):
         "asset_id": str(uuid.uuid4()),
         "track_id": str(uuid.uuid4()),
         "event_id": str(uuid.uuid4()),
+        "member_id": str(uuid.uuid4()),
     }
     for route in admin.router.routes:
         assert isinstance(route, APIRoute)
@@ -161,7 +162,12 @@ def test_other_organizers_and_visitors_cannot_touch_a_festival(sessions):
         "end_at": "2026-08-06T16:00:00Z",
     }
     for method, url in requests:
-        kwargs = {"json": event_body} if url.endswith("/events") and method == "POST" else {"files": FILES}
+        if url.endswith("/events") and method == "POST":
+            kwargs = {"json": event_body}
+        elif "/members/" in url and method == "PATCH":
+            kwargs = {"json": {"is_official": True}}
+        else:
+            kwargs = {"files": FILES}
         assert other.request(method, url, **kwargs).status_code == 404, (method, url)
         assert anonymous.request(method, url, **kwargs).status_code == 401, (method, url)
     assert anonymous.get("/api/admin/festivals").status_code == 401

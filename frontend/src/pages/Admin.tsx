@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api/client";
-import type { Festival, FestivalAssetOut, FestivalEventOut, Organizer, PublicUrlOut, StatsOut } from "../api/types";
+import type { Festival, FestivalAssetOut, FestivalEventOut, Member, Organizer, PublicUrlOut, StatsOut } from "../api/types";
+import { IconVerified } from "../components/Icons";
 import { Button, ErrorNote, Spinner } from "../components/Ui";
 import WarpText from "../components/WarpText";
 import { usePoll } from "../hooks/usePoll";
@@ -353,6 +354,100 @@ function FestivalSchedule({ f }: { f: Festival }) {
   );
 }
 
+function FestivalPhotographers({ festivalId }: { festivalId: string }) {
+  const [members, setMembers] = useState<Member[] | null>(null);
+  const [query, setQuery] = useState("");
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    setError(null);
+    api.admin
+      .members(festivalId)
+      .then(setMembers)
+      .catch((e) => setError((e as Error).message));
+  }, [festivalId]);
+  useEffect(load, [load]);
+
+  async function toggleOfficial(m: Member) {
+    setBusyId(m.id);
+    setError(null);
+    try {
+      const updated = await api.admin.setMemberOfficial(festivalId, m.id, !m.is_official);
+      setMembers((prev) =>
+        prev
+          ? prev
+              .map((item) => (item.id === updated.id ? updated : item))
+              .sort((a, b) => Number(Boolean(b.is_official)) - Number(Boolean(a.is_official)) || a.nickname.localeCompare(b.nickname))
+          : prev,
+      );
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const term = query.trim().toLowerCase();
+  const visible = (members ?? []).filter((m) => !term || m.nickname.toLowerCase().includes(term));
+
+  return (
+    <div className="rounded-3xl border border-line bg-ink-2 p-4">
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <h3 className="font-bold">Official photographers</h3>
+        <button type="button" onClick={load} className="text-xs font-semibold text-accent">
+          Refresh
+        </button>
+      </div>
+      <p className="mb-3 text-xs text-muted">
+        Grant the verified badge to festival photographers. All photos and clips they post display a verified icon on
+        the bottom-left corner.
+      </p>
+      <input
+        type="search"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Search member nickname…"
+        className={`${input} mb-3 h-10 text-sm`}
+      />
+      {members === null ? (
+        <div className="flex justify-center py-4">
+          <Spinner />
+        </div>
+      ) : visible.length === 0 ? (
+        <div className="py-3 text-center text-xs text-muted">No matching members in this festival yet.</div>
+      ) : (
+        <div className="max-h-60 divide-y divide-line overflow-y-auto pr-1">
+          {visible.map((m) => {
+            const isOfficial = Boolean(m.is_official);
+            return (
+              <div key={m.id} className="flex items-center justify-between gap-2 py-2.5 text-sm">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="truncate font-semibold">{m.nickname}</span>
+                  {isOfficial && <IconVerified width={16} height={16} className="shrink-0" />}
+                </div>
+                <button
+                  type="button"
+                  disabled={busyId === m.id}
+                  onClick={() => void toggleOfficial(m)}
+                  className={`h-8 shrink-0 rounded-full px-3 text-xs font-bold transition disabled:opacity-50 ${
+                    isOfficial ? "bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40" : "bg-ink-3 text-white/80"
+                  }`}
+                >
+                  {busyId === m.id ? "Saving…" : isOfficial ? "Official ✓" : "Make official"}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div className="mt-2">
+        <ErrorNote error={error} />
+      </div>
+    </div>
+  );
+}
+
 function FestivalPanel({ f, onUpdated }: { f: Festival; onUpdated: (updated: Festival) => void }) {
   const [stats, setStats] = useState<StatsOut | null>(null);
   const [publicUrl, setPublicUrl] = useState<PublicUrlOut | null>(null);
@@ -499,6 +594,8 @@ function FestivalPanel({ f, onUpdated }: { f: Festival; onUpdated: (updated: Fes
       </div>
 
       <VideoDecor festivalId={f.id} />
+
+      <FestivalPhotographers festivalId={f.id} />
 
       <FestivalSchedule f={f} />
 

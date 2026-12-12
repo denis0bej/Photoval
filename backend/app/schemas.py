@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 Phase = Literal["pre", "during", "post"]
 RenderKind = Literal["story", "hype", "recap", "collage"]
+RenderTemplate = Literal["cinema_recap", "kinetic_hype"]
 
 
 class FestivalOut(BaseModel):
@@ -46,7 +47,12 @@ class MemberOut(BaseModel):
     id: uuid.UUID
     nickname: str
     discoverable: bool = True
+    is_official: bool = False
     user_id: uuid.UUID | None = None
+
+
+class MemberOfficialIn(BaseModel):
+    is_official: bool
 
 
 class JoinIn(BaseModel):
@@ -186,6 +192,7 @@ class TagIn(BaseModel):
 
 class RenderIn(BaseModel):
     kind: Literal["story", "hype", "collage"]
+    template: RenderTemplate | None = None
     track_id: uuid.UUID | None = None  # None = Auto (a festival track long enough for the video)
     with_me: bool = False  # only photos I'm in ("Photos of me")
     by_me: bool = False  # only photos I uploaded
@@ -211,6 +218,7 @@ class PlanOut(BaseModel):
 class RenderOut(BaseModel):
     id: uuid.UUID
     kind: RenderKind
+    template: RenderTemplate | None = None
     status: str
     progress: float
     url: str | None

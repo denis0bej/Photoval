@@ -54,6 +54,7 @@ def member_out(m: Member) -> schemas.MemberOut:
         id=m.id,
         nickname=m.nickname,
         discoverable=bool(getattr(m, "discoverable", True)),
+        is_official=bool(getattr(m, "is_official", False)),
         user_id=getattr(m, "user_id", None),
     )
 
@@ -124,15 +125,17 @@ def media_detail(
 
 
 def render_out(r: Render) -> schemas.RenderOut:
+    params = r.params or {}
     return schemas.RenderOut(
         id=r.id,
         kind=r.kind,  # type: ignore[arg-type]
+        template=params.get("template"),
         status=r.status,
         progress=r.progress,
         url=f"/api/renders/{r.id}/file" if r.status == "done" and r.output_key else None,
         error=r.error,
         created_at=r.created_at,
-        track_title=(r.params or {}).get("track_title"),
-        with_me=bool((r.params or {}).get("with_me")),
-        by_me=bool((r.params or {}).get("by_me")),
+        track_title=params.get("track_title"),
+        with_me=bool(params.get("with_me")),
+        by_me=bool(params.get("by_me")),
     )

@@ -90,6 +90,7 @@ class Member(Base):
     nickname: Mapped[str] = mapped_column(String(40))
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     discoverable: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    is_official: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     created_at: Mapped[datetime] = _created()
 
 

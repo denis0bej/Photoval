@@ -1,7 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
-import type { PlanItem, PlanOut, RenderCandidatesOut, RenderKind, RenderOut, TrackOut } from "../api/types";
+import type {
+  MediaOut,
+  PlanItem,
+  PlanOut,
+  RenderCandidatesOut,
+  RenderKind,
+  RenderOut,
+  RenderTemplate,
+  TrackOut,
+} from "../api/types";
 import { IconBack, IconDownload, IconPlay, IconShare, IconSparkle, IconX } from "../components/Icons";
 import { SortableGrid } from "../components/SortableGrid";
 import { Button, Empty, ErrorNote, Sheet, Spinner } from "../components/Ui";
@@ -11,10 +20,50 @@ type Kind = Exclude<RenderKind, "recap">;
 type FilterKind = "all" | Kind;
 
 const PRESETS: { kind: Kind; title: string; sub: string }[] = [
-  { kind: "story", title: "My Story", sub: "~50s · to the beat" },
+  { kind: "story", title: "My Story", sub: "Classic + 2 templates" },
   { kind: "hype", title: "Hype edit", sub: "~15s · fast cuts" },
   { kind: "collage", title: "Collage", sub: "3×3 · best shots" },
 ];
+
+type StoryEngineOption = "classic" | RenderTemplate;
+
+const STORY_STYLES: {
+  id: StoryEngineOption;
+  title: string;
+  tag: string;
+  requiredCount?: number;
+  duration: string;
+  desc: string;
+}[] = [
+  {
+    id: "classic",
+    title: "Classic Story",
+    tag: "Python AI",
+    duration: "~50s",
+    desc: "Before · Festival · After chapters with auto-curated shots",
+  },
+  {
+    id: "cinema_recap",
+    title: "Cinema Recap",
+    tag: "Remotion · 12 shots",
+    requiredCount: 12,
+    duration: "~45s",
+    desc: "Slit letterbox intro · Welcome to festival · beat-synced full-bleed cuts",
+  },
+  {
+    id: "kinetic_hype",
+    title: "Kinetic Hype",
+    tag: "Remotion · 10 shots",
+    requiredCount: 10,
+    duration: "~18s",
+    desc: "High-energy beat bursts · bold typography · rapid full-bleed cuts",
+  },
+];
+
+const TEMPLATE_LABEL: Record<string, string> = {
+  cinema_recap: "Cinema Recap",
+  kinetic_hype: "Kinetic Hype",
+};
 
 const LABEL: Record<RenderKind, string> = {
   story: "My Story",
@@ -59,7 +108,10 @@ function ActiveRenderCard({ r }: { r: RenderOut }) {
       <div className="flex items-center gap-3">
         <Spinner className="size-6 shrink-0" />
         <div className="min-w-0 flex-1">
-          <div className="font-semibold">{LABEL[r.kind]}</div>
+          <div className="font-semibold">
+            {LABEL[r.kind]}
+            {r.template && TEMPLATE_LABEL[r.template] ? ` · ${TEMPLATE_LABEL[r.template]}` : ""}
+          </div>
           <div className="text-xs text-muted">
             {r.status === "pending"
               ? "Queued…"
@@ -95,7 +147,7 @@ function CreationTile({ r, onOpen }: { r: RenderOut; onOpen: () => void }) {
             <video src={r.url} muted playsInline preload="metadata" className="size-full object-cover" />
           ))}
         <span className="absolute left-2 top-2 rounded-full bg-black/65 px-2.5 py-0.5 text-[11px] font-semibold backdrop-blur-md">
-          {LABEL[r.kind]}
+          {r.template && TEMPLATE_LABEL[r.template] ? TEMPLATE_LABEL[r.template] : LABEL[r.kind]}
         </span>
         {!isImage && (
           <span className="absolute inset-0 flex items-center justify-center">
@@ -153,7 +205,10 @@ function PreviewModal({ r, onClose }: { r: RenderOut | null; onClose: () => void
       <header className="pt-safe px-4 pb-3">
         <div className="mx-auto flex w-full max-w-lg items-center justify-between">
           <div className="min-w-0 pr-2">
-            <div className="text-base font-bold">{LABEL[r.kind]}</div>
+            <div className="text-base font-bold">
+              {LABEL[r.kind]}
+              {r.template && TEMPLATE_LABEL[r.template] ? ` · ${TEMPLATE_LABEL[r.template]}` : ""}
+            </div>
             <div className="truncate text-xs text-white/60">
               {new Date(r.created_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
               {r.track_title ? ` · ♪ ${r.track_title}` : ""}
@@ -310,7 +365,8 @@ function Thumb({ item }: { item: PlanItem }) {
 type Row = PlanItem & { id: string };
 
 function CreateSheet({ kind, onClose, onCreated }: { kind: Kind | null; onClose: () => void; onCreated: () => void }) {
-  const [step, setStep] = useState<"options" | "preview">("options");
+  const [step, setStep] = useState<"options" | "preview" | "gallery">("options");
+  const [storyStyle, setStoryStyle] = useState<StoryEngineOption>("classic");
   const [withMe, setWithMe] = useState(false);
   const [byMe, setByMe] = useState(false);
   const [trackId, setTrackId] = useState<string | null>(null);
@@ -318,13 +374,28 @@ function CreateSheet({ kind, onClose, onCreated }: { kind: Kind | null; onClose:
   const [counts, setCounts] = useState<RenderCandidatesOut | null>(null);
   const [plan, setPlan] = useState<PlanOut | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
+  const [gallery, setGallery] = useState<MediaOut[]>([]);
+  const [galleryCursor, setGalleryCursor] = useState<string | null>(null);
+  const [galleryMine, setGalleryMine] = useState(false);
+  const [galleryLoading, setGalleryLoading] = useState(false);
+  const [selectedMedia, setSelectedMedia] = useState<MediaOut[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const replanSeq = useRef(0);
 
+  const activeTemplateSpec =
+    kind === "story" && storyStyle !== "classic"
+      ? STORY_STYLES.find((s) => s.id === storyStyle) ?? null
+      : null;
+
   useEffect(() => {
     if (!kind) return;
     setStep("options");
+    setStoryStyle("classic");
+    setSelectedMedia([]);
+    setGallery([]);
+    setGalleryCursor(null);
+    setGalleryMine(false);
     setPlan(null);
     setError(null);
     setTrackId(null); // every new video starts on Auto
@@ -336,10 +407,32 @@ function CreateSheet({ kind, onClose, onCreated }: { kind: Kind | null; onClose:
     api.renderCandidates(withMe, byMe).then(setCounts).catch(() => setCounts(null));
   }, [kind, withMe, byMe]);
 
+  const loadGallery = useCallback(async (mineOnly: boolean, nextCursor: string | null) => {
+    setGalleryLoading(true);
+    try {
+      const page = await api.media({ mine: mineOnly || undefined, cursor: nextCursor });
+      const ready = page.items.filter((m) => m.status === "ready");
+      setGallery((prev) => (nextCursor ? [...prev, ...ready] : ready));
+      setGalleryCursor(page.next_cursor);
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setGalleryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (kind === "story" && step === "gallery") {
+      void loadGallery(galleryMine, null);
+    }
+  }, [kind, step, galleryMine, loadGallery]);
+
   // trackId = the user's choice (null = Auto). Once previewed, edits and the render reuse the track the preview
   // was fitted to (Auto resolved), without changing what the picker shows.
   const base = (locked = false) => ({
     kind: kind!,
+    template: activeTemplateSpec ? (activeTemplateSpec.id as RenderTemplate) : undefined,
     with_me: withMe,
     by_me: byMe,
     track_id: locked && plan?.track ? plan.track.id : trackId,
@@ -391,6 +484,53 @@ function CreateSheet({ kind, onClose, onCreated }: { kind: Kind | null; onClose:
     }
   }
 
+  async function createFromGallery() {
+    if (!activeTemplateSpec?.requiredCount || selectedMedia.length !== activeTemplateSpec.requiredCount) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.createRender({
+        kind: "story",
+        template: activeTemplateSpec.id as RenderTemplate,
+        track_id: trackId,
+        media_ids: selectedMedia.map((m) => m.id),
+      });
+      onCreated();
+      onClose();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function togglePick(m: MediaOut) {
+    if (!activeTemplateSpec?.requiredCount) return;
+    const limit = activeTemplateSpec.requiredCount;
+    setSelectedMedia((prev) => {
+      if (prev.some((x) => x.id === m.id)) return prev.filter((x) => x.id !== m.id);
+      if (prev.length >= limit) return prev;
+      return [...prev, m];
+    });
+  }
+
+  function autoFillGallery() {
+    if (!activeTemplateSpec?.requiredCount) return;
+    const limit = activeTemplateSpec.requiredCount;
+    setSelectedMedia((prev) => {
+      const next = [...prev];
+      const have = new Set(prev.map((m) => m.id));
+      for (const m of gallery) {
+        if (next.length >= limit) break;
+        if (!have.has(m.id)) {
+          next.push(m);
+          have.add(m.id);
+        }
+      }
+      return next;
+    });
+  }
+
   if (!kind) return null;
   const preset = PRESETS.find((p) => p.kind === kind)!;
   const filterHint =
@@ -413,24 +553,169 @@ function CreateSheet({ kind, onClose, onCreated }: { kind: Kind | null; onClose:
     );
   };
 
+  const reqCount = activeTemplateSpec?.requiredCount ?? 0;
+  const exactReady = reqCount > 0 && selectedMedia.length === reqCount;
+
   return (
     <Sheet open={!!kind} onClose={onClose}>
-      {step === "options" ? (
+      {step === "gallery" && activeTemplateSpec ? (
+        <div className="flex flex-col gap-4 pb-4">
+          <div className="flex items-center gap-2">
+            <button onClick={() => setStep("options")} className="flex size-10 items-center justify-center rounded-xl bg-ink-3" aria-label="Back">
+              <IconBack />
+            </button>
+            <div className="min-w-0 flex-1">
+              <div className="font-black">
+                {activeTemplateSpec.title} · {selectedMedia.length} / {reqCount}
+              </div>
+              <div className="truncate text-xs text-muted">
+                Pick exact {reqCount} photos/videos in playback order
+              </div>
+            </div>
+            {selectedMedia.length > 0 && (
+              <button type="button" onClick={() => setSelectedMedia([])} className="text-sm text-accent">
+                Clear
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                onClick={() => setGalleryMine(false)}
+                className={`h-8 rounded-full px-3 text-xs font-semibold ${!galleryMine ? "bg-white text-ink" : "bg-ink-3 text-muted"}`}
+              >
+                All gallery
+              </button>
+              <button
+                type="button"
+                onClick={() => setGalleryMine(true)}
+                className={`h-8 rounded-full px-3 text-xs font-semibold ${galleryMine ? "bg-white text-ink" : "bg-ink-3 text-muted"}`}
+              >
+                My uploads
+              </button>
+            </div>
+            {!exactReady && gallery.length > 0 && (
+              <button
+                type="button"
+                onClick={autoFillGallery}
+                className="h-8 rounded-full bg-ink-3 px-3 text-xs font-semibold text-accent"
+              >
+                Auto-fill ({reqCount - selectedMedia.length})
+              </button>
+            )}
+          </div>
+
+          <div className="max-h-[46dvh] overflow-y-auto pr-0.5">
+            {galleryLoading && gallery.length === 0 ? (
+              <div className="flex justify-center py-10">
+                <Spinner />
+              </div>
+            ) : gallery.length === 0 ? (
+              <div className="py-8 text-center text-sm text-muted">No ready photos or videos in this view yet.</div>
+            ) : (
+              <div className="grid grid-cols-3 gap-1.5">
+                {gallery.map((m) => {
+                  const order = selectedMedia.findIndex((s) => s.id === m.id);
+                  const isPicked = order >= 0;
+                  const maxed = !isPicked && selectedMedia.length >= reqCount;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => togglePick(m)}
+                      disabled={maxed}
+                      className={`relative aspect-square overflow-hidden rounded-xl bg-ink-3 transition ${
+                        isPicked ? "ring-2 ring-accent ring-offset-1 ring-offset-ink" : maxed ? "opacity-40" : ""
+                      }`}
+                    >
+                      {m.thumb_url ? <img src={m.thumb_url} alt="" loading="lazy" className="size-full object-cover" /> : null}
+                      {m.kind === "video" && (
+                        <span className="absolute bottom-1 left-1 flex items-center gap-0.5 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                          <IconPlay width={10} height={10} />
+                          {m.duration ? `${Math.round(m.duration)}s` : "VID"}
+                        </span>
+                      )}
+                      {isPicked && (
+                        <span className="bg-festival absolute right-1 top-1 flex size-6 items-center justify-center rounded-full text-xs font-black text-white shadow">
+                          {order + 1}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {galleryCursor && (
+              <button
+                type="button"
+                onClick={() => void loadGallery(galleryMine, galleryCursor)}
+                disabled={galleryLoading}
+                className="mt-3 w-full rounded-xl border border-line bg-ink-3 py-2 text-xs font-semibold text-white/80"
+              >
+                {galleryLoading ? "Loading…" : "Load more from gallery"}
+              </button>
+            )}
+          </div>
+
+          <ErrorNote error={error} />
+          <Button onClick={createFromGallery} loading={busy} disabled={!exactReady || !tracks.length}>
+            {!tracks.length
+              ? "Waiting for organizer music track"
+              : exactReady
+                ? `Create ${activeTemplateSpec.title}`
+                : `Select ${reqCount - selectedMedia.length} more`}
+          </Button>
+        </div>
+      ) : step === "options" ? (
         <div className="flex flex-col gap-5 pb-4">
           <h2 className="text-xl font-black">{preset.title}</h2>
-          <section className="flex flex-col gap-2">
-            <div className="text-sm font-semibold text-muted">Photos</div>
-            <Toggle
-              on={withMe}
-              onClick={() => setWithMe(!withMe)}
-              title="Photos I'm in"
-              sub={`From Photos of me${counts ? ` · ${counts.photos_of_me}` : ""}`}
-            />
-            <Toggle on={byMe} onClick={() => setByMe(!byMe)} title="Photos I uploaded" sub={`Your uploads${counts ? ` · ${counts.my_uploads}` : ""}`} />
-            <div className="px-1 text-xs text-muted">
-              {filterHint} → <b className="text-white">{counts ? counts.count : "…"}</b> to pick from
-            </div>
-          </section>
+          {kind === "story" && (
+            <section className="flex flex-col gap-2">
+              <div className="text-sm font-semibold text-muted">Style &amp; Engine</div>
+              {STORY_STYLES.map((st) => {
+                const selected = storyStyle === st.id;
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => {
+                      setStoryStyle(st.id);
+                      setSelectedMedia([]);
+                      setError(null);
+                    }}
+                    className={`flex w-full flex-col gap-1 rounded-2xl border p-3.5 text-left transition ${
+                      selected ? "border-accent bg-accent/10" : "border-line bg-ink-3"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold">{st.title}</span>
+                      <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold text-white/90">
+                        {st.tag} · {st.duration}
+                      </span>
+                    </div>
+                    <div className="text-xs text-muted">{st.desc}</div>
+                  </button>
+                );
+              })}
+            </section>
+          )}
+          {(!kind || kind !== "story" || storyStyle === "classic") && (
+            <section className="flex flex-col gap-2">
+              <div className="text-sm font-semibold text-muted">Photos</div>
+              <Toggle
+                on={withMe}
+                onClick={() => setWithMe(!withMe)}
+                title="Photos I'm in"
+                sub={`From Photos of me${counts ? ` · ${counts.photos_of_me}` : ""}`}
+              />
+              <Toggle on={byMe} onClick={() => setByMe(!byMe)} title="Photos I uploaded" sub={`Your uploads${counts ? ` · ${counts.my_uploads}` : ""}`} />
+              <div className="px-1 text-xs text-muted">
+                {filterHint} → <b className="text-white">{counts ? counts.count : "…"}</b> to pick from
+              </div>
+            </section>
+          )}
           {kind !== "collage" && (
             <section className="flex flex-col gap-2">
               <div className="text-sm font-semibold text-muted">Music</div>
@@ -438,9 +723,17 @@ function CreateSheet({ kind, onClose, onCreated }: { kind: Kind | null; onClose:
             </section>
           )}
           <ErrorNote error={error} />
-          <Button onClick={openPreview} loading={busy} disabled={!counts?.count}>
-            Preview photos
-          </Button>
+          {activeTemplateSpec ? (
+            <Button onClick={() => setStep("gallery")} disabled={!tracks.length}>
+              {!tracks.length
+                ? "Organizer needs to upload music first"
+                : `Choose ${reqCount} from gallery`}
+            </Button>
+          ) : (
+            <Button onClick={openPreview} loading={busy} disabled={!counts?.count}>
+              Preview photos
+            </Button>
+          )}
         </div>
       ) : (
         <div className="flex flex-col gap-4 pb-4">

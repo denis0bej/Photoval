@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { LayoutGroup, motion } from "motion/react";
 import { api } from "../api/client";
 import type { MediaOut, Phase } from "../api/types";
-import { IconHeart, IconLock, IconPlay } from "../components/Icons";
+import { IconHeart, IconLock, IconPlay, IconVerified } from "../components/Icons";
 import Masonry, { type MasonryItem } from "../components/Masonry";
 import WarpText from "../components/WarpText";
 import { Empty, ErrorNote, Spinner } from "../components/Ui";
@@ -253,6 +253,15 @@ export default function Gallery() {
                   {m.is_private && (
                     <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-black/60 p-1">
                       <IconLock width={12} height={12} />
+                    </span>
+                  )}
+                  {m.uploader.is_official && (
+                    <span
+                      title="Official photographer"
+                      aria-label="Official photographer"
+                      className="pointer-events-none absolute bottom-2 left-2 z-10 flex size-7 items-center justify-center rounded-full bg-black/55 shadow-md backdrop-blur-md"
+                    >
+                      <IconVerified width={18} height={18} />
                     </span>
                   )}
                   {m.status === "ready" && (

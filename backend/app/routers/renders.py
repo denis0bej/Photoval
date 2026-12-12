@@ -23,6 +23,8 @@ def create_render(
     body: schemas.RenderIn, member: Member = Depends(current_member), db: Session = Depends(get_db)
 ):
     params: dict = {"with_me": body.with_me, "by_me": body.by_me}
+    if body.template:
+        params["template"] = body.template
     if body.media_ids:
         params["media_ids"] = [str(i) for i in body.media_ids]
     if body.kind != "collage":
@@ -35,7 +37,7 @@ def create_render(
             select(Track.id).where(Track.festival_id == member.festival_id, Track.status == "ready").limit(1)
         ):
             raise HTTPException(409, "The organizer hasn't uploaded festival music yet")
-    if not _count(db, member, body.with_me, body.by_me):
+    if not body.media_ids and not _count(db, member, body.with_me, body.by_me):
         raise HTTPException(409, _empty_message(body.with_me, body.by_me))
     active = db.scalar(
         select(Render).where(
@@ -97,6 +99,8 @@ def plan_render(
     from worker.render.job import UserFacingError, make_plan
 
     params: dict = {"with_me": body.with_me, "by_me": body.by_me}
+    if body.template:
+        params["template"] = body.template
     if body.track_id:
         params["track_id"] = str(body.track_id)
     if body.media_ids:

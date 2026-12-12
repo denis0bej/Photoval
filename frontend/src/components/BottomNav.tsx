@@ -1,5 +1,6 @@
 import { useRef, type AnchorHTMLAttributes, type CSSProperties, type PointerEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useOfflineSync } from "../hooks/useOfflineSync";
 import { IconFace, IconFilm, IconGrid, IconPlus, IconUser } from "./Icons";
 import PillNav from "./PillNav";
 
@@ -33,6 +34,8 @@ export function BottomNav() {
   const nav = useNavigate();
   const { pathname } = useLocation();
   const plusMarkRef = useRef<HTMLSpanElement>(null);
+  const { queuedItems } = useOfflineSync();
+  const queuedCount = queuedItems.length;
 
   const spinPlus = (event: PointerEvent<HTMLButtonElement>) => {
     const mark = plusMarkRef.current;
@@ -78,6 +81,14 @@ export function BottomNav() {
           <span ref={plusMarkRef} className="grid place-items-center">
             <IconPlus width={26} height={26} strokeWidth={2.6} aria-hidden="true" />
           </span>
+          {queuedCount > 0 && (
+            <span
+              title={`${queuedCount} offline queued`}
+              className="absolute -right-1 -top-1 flex min-w-5 items-center justify-center rounded-full bg-amber-400 px-1 py-0.5 text-[10px] font-black leading-none text-black shadow"
+            >
+              {queuedCount}
+            </span>
+          )}
         </button>
 
         <PillNav

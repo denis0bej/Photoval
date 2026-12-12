@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import schemas, storage
-from app.access import render_out
+from app.access import member_out, render_out
 from app.auth import current_organizer, owned_festival
 from app.db import get_db
 from app.models import Face, Festival, FestivalAsset, FestivalEvent, Media, Member, Organizer, Render, Track
@@ -320,3 +320,28 @@ def stats(f: Festival = Depends(owned_festival), db: Session = Depends(get_db)):
             )
         ],
     )
+
+
+@router.get("/festivals/{festival_id}/members", response_model=list[schemas.MemberOut])
+def list_festival_members(f: Festival = Depends(owned_festival), db: Session = Depends(get_db)):
+    rows = db.scalars(
+        select(Member)
+        .where(Member.festival_id == f.id)
+        .order_by(Member.is_official.desc(), Member.nickname.asc())
+    )
+    return [member_out(m) for m in rows]
+
+
+@router.patch("/festivals/{festival_id}/members/{member_id}", response_model=schemas.MemberOut)
+def set_member_official(
+    member_id: uuid.UUID,
+    body: schemas.MemberOfficialIn,
+    f: Festival = Depends(owned_festival),
+    db: Session = Depends(get_db),
+):
+    m = db.scalar(select(Member).where(Member.id == member_id, Member.festival_id == f.id))
+    if not m:
+        raise HTTPException(404, "Member not found")
+    m.is_official = body.is_official
+    db.commit()
+    return member_out(m)

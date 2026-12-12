@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     max_upload_mb: int = 120
     # Ken Burns pan/zoom on photos in videos (0 = photos hold still; 0.10 = the old slow slide)
     photo_motion: float = 0.0
+    remotion_concurrency: int = 3
+    remotion_timeout_seconds: int = 300
 
     # cookie that mirrors the bearer token so <img>/<video> requests are authenticated
     token_cookie: str = "pv_token"

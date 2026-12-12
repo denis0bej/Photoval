@@ -2,6 +2,7 @@ import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import Aurora from "./components/Aurora";
 import { BottomNav } from "./components/BottomNav";
 import { Spinner } from "./components/Ui";
+import { useOfflineSync } from "./hooks/useOfflineSync";
 import { useSession } from "./hooks/useSession";
 import Admin from "./pages/Admin";
 import FindMe from "./pages/FindMe";
@@ -27,6 +28,7 @@ function RequireSession() {
 }
 
 function WithNav() {
+  useOfflineSync({ autoSync: true });
   return (
     <div className="min-h-dvh pb-28">
       <Outlet />

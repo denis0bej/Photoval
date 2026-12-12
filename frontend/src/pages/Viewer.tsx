@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import type { MediaDetail } from "../api/types";
-import { IconBack, IconDownload, IconHeart, IconLock, IconTrash } from "../components/Icons";
+import { IconBack, IconDownload, IconHeart, IconLock, IconTrash, IconVerified } from "../components/Icons";
 import { Button, ErrorNote, Spinner } from "../components/Ui";
 import { galleryOrder } from "./galleryOrder";
 
@@ -104,7 +104,15 @@ export default function Viewer() {
           </button>
           {m && (
             <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-semibold">{m.uploader.nickname}</div>
+              <div className="flex items-center gap-1.5 truncate text-sm font-semibold">
+                <span className="truncate">{m.uploader.nickname}</span>
+                {m.uploader.is_official && (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold text-sky-300">
+                    <IconVerified width={13} height={13} />
+                    Official
+                  </span>
+                )}
+              </div>
               <div className="text-xs text-white/60">
                 {m.phase ? PHASE_LABEL[m.phase] : ""}
                 {m.taken_at ? ` · ${new Date(m.taken_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` : ""}
@@ -156,6 +164,15 @@ export default function Viewer() {
                 alt=""
                 className="block max-h-[78dvh] max-w-[100vw] sm:max-w-[min(88vw,860px)] sm:rounded-2xl"
               />
+            )}
+            {m.uploader.is_official && (
+              <span
+                title="Official photographer"
+                aria-label="Official photographer"
+                className="pointer-events-none absolute bottom-2 left-2 z-10 flex size-8 items-center justify-center rounded-full bg-black/60 shadow-md backdrop-blur-md"
+              >
+                <IconVerified width={20} height={20} />
+              </span>
             )}
           </div>
         )}

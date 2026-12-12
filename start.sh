@@ -11,6 +11,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKEND="$ROOT/backend"
 FRONTEND="$ROOT/frontend"
+RENDERER="$ROOT/renderer"
 VENV="$BACKEND/.venv"
 BIN="$VENV/bin"
 
@@ -55,7 +56,7 @@ RESET='\033[0m'
 step() { printf "\n${MAGENTA}==> %s${RESET}\n" "$1"; }
 die()  { printf "${RED}Error: %s${RESET}\n" "$1" >&2; exit 1; }
 
-NEEDED=(docker python3 npm ffmpeg)
+NEEDED=(docker python3 node npm ffmpeg)
 if $TUNNEL; then NEEDED+=(cloudflared); fi
 for tool in "${NEEDED[@]}"; do
   command -v "$tool" >/dev/null 2>&1 || die "'$tool' is not on PATH (see AGENTS.md §11)"
@@ -116,6 +117,18 @@ step "Frontend dependencies"
 if [[ ! -d "$FRONTEND/node_modules" ]]; then
   cd "$FRONTEND"
   npm install
+fi
+
+step "Remotion renderer"
+if [[ -f "$RENDERER/package.json" ]]; then
+  if [[ ! -d "$RENDERER/node_modules" ]]; then
+    cd "$RENDERER"
+    npm ci
+  fi
+  if [[ ! -f "$RENDERER/build/index.html" ]]; then
+    cd "$RENDERER"
+    npm run build
+  fi
 fi
 
 step "Database migrations"

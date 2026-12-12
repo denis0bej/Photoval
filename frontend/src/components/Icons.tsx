@@ -1,4 +1,4 @@
-import type { SVGProps } from "react";
+import { useId, type SVGProps } from "react";
 
 const base = (p: SVGProps<SVGSVGElement>) => ({
   width: 24,
@@ -92,3 +92,28 @@ export const IconUser = (p: SVGProps<SVGSVGElement>) => (
     <path d="M6.8 18.8a6 6 0 0 1 10.4 0" />
   </svg>
 );
+export const IconVerified = (p: SVGProps<SVGSVGElement>) => {
+  const gradId = useId();
+  return (
+    <svg width={18} height={18} viewBox="0 0 24 24" fill="none" {...p}>
+      <defs>
+        <linearGradient id={gradId} x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#38bdf8" />
+          <stop offset="55%" stopColor="#6366f1" />
+          <stop offset="100%" stopColor="#a855f7" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M12 2.2 14.7 3.8l3.1-.1 1.4 2.8 2.6 1.6-.4 3.1 1.4 2.8-2 2.4.1 3.1-2.8 1.3-1.7 2.6-3.1-.5-2.8 1.4-2.4-2-3.1.1-1.3-2.8-2.6-1.7.5-3.1L2 11.9l2-2.4-.1-3.1 2.8-1.3L8.4 2.5l3.1.5Z"
+        fill={`url(#${gradId})`}
+      />
+      <path
+        d="m8.6 12.2 2.3 2.3 4.6-4.8"
+        stroke="#ffffff"
+        strokeWidth={2.4}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+};

@@ -2,6 +2,7 @@
 
 export type Phase = "pre" | "during" | "post";
 export type RenderKind = "story" | "hype" | "recap" | "collage";
+export type RenderTemplate = "cinema_recap" | "kinetic_hype";
 
 export interface Festival {
   id: string;
@@ -39,6 +40,7 @@ export interface Member {
   id: string;
   nickname: string;
   discoverable?: boolean;
+  is_official?: boolean;
   user_id?: string | null;
 }
 
@@ -138,6 +140,7 @@ export interface FaceDiscoverableOut {
 export interface RenderOut {
   id: string;
   kind: RenderKind;
+  template?: RenderTemplate | null;
   status: "pending" | "running" | "done" | "failed";
   progress: number;
   url: string | null;
@@ -151,6 +154,7 @@ export interface RenderOut {
 /** Body of POST /renders and POST /renders/plan. */
 export interface RenderIn {
   kind: Exclude<RenderKind, "recap">;
+  template?: RenderTemplate | null;
   track_id?: string | null; // null/undefined = Auto
   with_me?: boolean; // only photos I'm in
   by_me?: boolean; // only photos I uploaded

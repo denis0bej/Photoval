@@ -348,5 +348,11 @@ export const api = {
     recap: (festivalId: string) =>
       request<RenderOut>(`/admin/festivals/${festivalId}/recap`, { method: "POST" }),
     stats: (festivalId: string) => request<StatsOut>(`/admin/festivals/${festivalId}/stats`),
+    members: (festivalId: string) => request<Member[]>(`/admin/festivals/${festivalId}/members`),
+    setMemberOfficial: (festivalId: string, memberId: string, is_official: boolean) =>
+      request<Member>(`/admin/festivals/${festivalId}/members/${memberId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ is_official }),
+      }),
   },
 };

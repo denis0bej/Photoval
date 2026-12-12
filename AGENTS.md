@@ -41,12 +41,12 @@ Hard constraints:
 | Generated outputs | Personal **Story** (~45–60s, chapters pre → during → post) · personal **Hype edit** (~15–20s, festival phase only, cut length follows the music: 4 beats in quiet bars, 2 in normal ones, every beat for 2 bars after the drop; effects on the beats in between) · festival-wide **Recap** (Story preset, best photos of everyone) · **Collage** image (3×3). All **9:16, 1080×1920** |
 | Face privacy | **Explicit consent.** Selfie images and embeddings are **never stored on the server** (no DB, no disk, no logs). For one-tap refresh without re-scanning, the 3-angle face signature can be saved **strictly on the user's phone** (`localStorage`, wiped on "Forget my face" or leaving the festival). Only face vectors from gallery photos are stored in Postgres. There's a "Hide me" opt-out |
 | Tagging | **Manual tap-to-tag**: tap a detected face box → pick a festival member's nickname. No automatic propagation |
-| Uploads | Photos (JPEG / PNG / HEIC) **and short videos (≤ 15s)** |
+| Uploads | Photos (JPEG / PNG / HEIC) **and short videos (≤ 15s)**. Includes a PWA **IndexedDB offline upload queue** (`lib/offlineQueue.ts` + `hooks/useOfflineSync.ts`) that saves items locally when offline or if the connection drops mid-upload, displays a pending count badge, and auto-syncs once online |
 | AI photo selection | Weighted quality score (§6) + CLIP near-duplicate removal + MMR diversity |
 | Demo data | A seed script bulk-imports a folder (CC-licensed Unsplash/Pexels festival photos + our own hackathon selfies/group shots) |
 | Brand / language | **Photoval**, English UI |
 | Face models | InsightFace **buffalo_l** ONNX files (SCRFD + ArcFace) run through our own small onnxruntime wrapper (`worker/vision/faces.py`), because the `insightface` pip package needs a C++ compiler on Windows. These models are licensed for non-commercial/research use: fine for the demo, swap them before any commercial launch. They run on **CPU** (`ONNX_DEVICE=cpu`, ~50–100 ms per photo) because onnxruntime-gpu 1.32 needs CUDA 13 DLLs while torch ships CUDA 12. CLIP and FFmpeg NVENC use the GPU |
-| Renderer | Frames are generated in Python (subpixel `warpAffine` punch-zoom, optional Ken Burns, flashes, fades) and piped into **one** FFmpeg NVENC process together with the music, so every cut is frame-accurate on the beat. The Story preset uses hard cuts on beats plus fades at chapter cards (no crossfades, which would break beat alignment) |
+| Renderer | Classic **Story**, **Hype edit**, **Recap**, and **Collage** generate frames in Python (subpixel `warpAffine` punch-zoom, optional Ken Burns, flashes, fades) and pipe them into **one** FFmpeg NVENC process together with the music. Alongside that, **My Story** offers two optional **Remotion** WebGL2 templates (`cinema_recap` 12 shots, `kinetic_hype` 10 shots) rendered via `worker/render/remotion_bridge.py` + `renderer/` |
 
 ---
 
@@ -102,7 +102,7 @@ backend/
     tasks.py (actors) check_gpu.py ffmpeg_tools.py
     ingest/   pipeline.py images.py phase.py
     vision/   runtime.py faces.py (SCRFD+ArcFace ONNX)  clip.py (OpenCLIP ViT-L-14 + LAION aesthetic)  quality.py  scoring.py
-    render/   beats.py (librosa)  select.py  timeline.py  compose.py (frame pipe → ffmpeg)  fx.py (transitions + beat effects)  titles.py (animated title cards)  decor.py (festival stickers, border, light sweeps)  collage.py  job.py
+    render/   beats.py (librosa)  select.py  timeline.py  compose.py (frame pipe → ffmpeg)  fx.py (transitions + beat effects)  titles.py (animated title cards)  decor.py (festival stickers, border, light sweeps)  collage.py  edit_config.py  remotion_bridge.py  job.py
   alembic/                DB migrations
   scripts/seed.py         bulk import a folder into a festival
   scripts/assign_organizer.py  give a festival to an organizer account, reset a password
@@ -112,8 +112,13 @@ backend/
   tests/
 frontend/
   src/
-    pages/ (Join Gallery Upload Viewer FindMe Story Me Landing OrganizerAuth Admin)  components/  api/ (client.ts + types.ts)  hooks/
+    pages/ (Join Gallery Upload Viewer FindMe Story Me Landing OrganizerAuth Admin)  components/  api/ (client.ts + types.ts)  hooks/  lib/ (offlineQueue.ts)
   vite.config.ts          (vite-plugin-pwa)
+renderer/                 Remotion WebGL2 templates (CinemaRecap, KineticHype)
+  render.mjs              Headless Remotion CLI invoked by remotion_bridge.py
+  scripts/build-bundle.mjs
+  src/
+    Root.tsx              shaders/WebGLPhotoStage.tsx  templates/ (CinemaRecap, KineticHype)  types/editConfig.ts
 ```
 
 ---
@@ -126,7 +131,7 @@ frontend/
 | `organizers` | id, name, email (unique, lowercase), password_hash, created_at |
 | `organizer_sessions` | token_hash, organizer_id, expires_at |
 | `users` | id, username, username_lower (unique), password_hash (scrypt), face_vault (client-side AES-GCM encrypted face signature backup; unreadable by server), created_at |
-| `members` | id, festival_id, user_id (nullable FK → users), nickname, token_hash, discoverable, created_at |
+| `members` | id, festival_id, user_id (nullable FK → users), nickname, token_hash, discoverable, is_official, created_at |
 | `device_sessions` | id, member_id, token_hash (unique), created_at (multi-device tokens) |
 | `media` | id, festival_id, uploader_id, kind (`photo`\|`video`), key, content_type, thumb_key, large_key, proxy_key, client_taken_at, w, h, duration, taken_at, taken_at_source (`exif`\|`upload`), phase (`pre`\|`during`\|`post`), is_private, status (`pending`\|`processing`\|`ready`\|`failed`), scores jsonb, score float, clip_emb vector(768), best_segment jsonb (videos) |
 | `faces` | id, media_id, frame_ts (videos), bbox jsonb, det_score, emb vector(512), search_blocked bool, tagged_member_id (nullable) **plus an HNSW index on `emb` with cosine ops** |
@@ -227,7 +232,7 @@ Auth: member token in `Authorization: Bearer <token>`. Admin endpoints need a lo
 | `POST /faces/{id}/tag` `{member_id}` · `DELETE /faces/{id}/tag` · `GET /me/tagged` | Tag / untag (also creates an `appearances` row) / list photos where others tagged you |
 | `GET /me/wrapped` | Personal Festival Wrapped: persona, stats, top co-appearing squad members (who you appeared with most), best shot, and what you were doing during each organizer `festival_event` (or automatic time-of-day chapters if no schedule is configured) |
 | `GET/POST /admin/festivals/{id}/events` · `POST /admin/festivals/{id}/events/sample` · `DELETE /admin/festivals/{id}/events/{event_id}` | Organizer festival schedule slots (title, optional stage, start/end) powering Festival Wrapped event recaps |
-| `POST /renders` `{kind, track_id?, with_me?, by_me?, media_ids?}` · `GET /renders/{id}` · `GET /renders/{id}/file` · `GET /me/renders` | Generate a story / hype / collage, then poll status. `track_id` null = Auto; `media_ids` = the user's ordered selection from the preview (re-filtered server-side, so privacy rules still apply). `/me/renders` also includes finished festival recaps |
+| `POST /renders` `{kind, template?, track_id?, with_me?, by_me?, media_ids?}` · `GET /renders/{id}` · `GET /renders/{id}/file` · `GET /me/renders` | Generate a story (`template`: null = Python Story, `cinema_recap` | `kinetic_hype` = Remotion) / hype / collage, then poll status. `track_id` null = Auto; `media_ids` = the user's ordered selection from the preview or exact gallery picker (re-filtered server-side so others' private items are excluded). `/me/renders` also includes finished festival recaps |
 | `POST /renders/plan` (same body) | Preview: the media the video will use, in order (with chapters for a story), the track and the length. Send it again with `media_ids` after edits |
 | `GET /renders/candidates?with_me=&by_me=` | How many photos each filter gives (for the live counts) |
 | `GET/POST /admin/festivals/{id}/assets` (`file`, `kind`=sticker\|frame) · `DELETE /admin/festivals/{id}/assets/{asset_id}` · `GET /festivals/{code}/assets/{id}` | Organizer stickers (RGBA PNG, ≤600 px) and one full-screen border frame (transparent centre required) for the videos; served publicly like the logo |
@@ -239,6 +244,7 @@ Auth: member token in `Authorization: Bearer <token>`. Admin endpoints need a lo
 | `POST /admin/festivals/{id}/tracks` | Upload a music track (beats are computed on upload) |
 | `POST /admin/festivals/{id}/recap` | Trigger the festival recap |
 | `GET /admin/festivals` · `GET /admin/festivals/{id}/stats` · `GET /admin/renders/{id}/file` | List / stats / recap file |
+| `GET /admin/festivals/{id}/members` · `PATCH /admin/festivals/{id}/members/{member_id}` `{is_official}` | List festival members and grant/revoke the Official Photographer verified badge (owner only) |
 | `GET /festivals/{code}/logo` | Public festival logo image used on the tear-ticket pass |
 | `GET /public-url` | Active public base URL for join links & QR codes (`PUBLIC_URL` → `data/tunnel_url.txt` written by `-Tunnel`/`--tunnel` → request host) |
 | `GET /festivals/{code}/qr.png` | Join QR code (public, encodes `<public-url>/f/<code>`, `Cache-Control: no-store` so tunnel updates show immediately) |
@@ -261,14 +267,14 @@ Design rules:
 1. **Join**: enter the 6-character code in React Bits `CodeSlots` (no submit button; auto-redirects on valid code, red error slots + warning below on invalid code) or open via QR `/f/{code}` → pick a nickname → tear the React Bits `TearTicket` pass showing the festival logo and chosen nickname on the stub (works identically via drag or click/tap; waits 1s after tear before entering).
 2. **Gallery**:
    - Rounded frosted header (`rounded-b-[32px]`, centered `max-w-lg`) with `WarpText` festival title and full-width spring-animated **All / Before / During / After** phase tabs.
-   - React Bits spring-animated `Masonry` grid (`Masonry.tsx` / `Masonry.css`, original colors and original `w`/`h` aspect ratios, blur-to-focus scroll reveal, hover zoom + captions and drag-to-reorder on desktop; 2 columns on phone, `columnWidth=240` auto columns in `max-w-5xl` on desktop) with infinite scroll, video/private badges, processing placeholders, and a live like heart + count pill (ordered by most-liked first, re-sorting optimistically on like/unlike).
+   - React Bits spring-animated `Masonry` grid (`Masonry.tsx` / `Masonry.css`, original colors and original `w`/`h` aspect ratios, blur-to-focus scroll reveal, hover zoom + captions and drag-to-reorder on desktop; 2 columns on phone, `columnWidth=240` auto columns in `max-w-5xl` on desktop) with infinite scroll, video/private badges, processing placeholders, a custom **Verified** badge (`IconVerified`) on the bottom-left for Official Photographer uploads, and a live like heart + count pill on the bottom-right (ordered by most-liked first, re-sorting optimistically on like/unlike).
 3. **Upload** (floating + button):
    - Two clean entrypoints: **in-app fullscreen live camera (`CameraModal.tsx`, `getUserMedia` + `MediaRecorder`)** with Photo/Video mode pill, front/back flip, 15s circular recording progress ring, and multi-shot capture queue (avoids the OS Camera/Camcorder/Files chooser) + **Photo library** multi-select (uses a fallback when `crypto.randomUUID()` is unavailable so LAN HTTP phone testing works too).
    - Client-side resize to 2048px (`browser-image-compression`) to save festival 4G. Keep EXIF, or read `taken_at` client-side and send it along.
    - Reject videos over 15s client-side.
-   - Per-file progress and a private toggle.
+   - Per-file progress, a private toggle, and a **PWA IndexedDB offline queue** (`offlineQueue.ts` + `useOfflineSync.ts`): shows an offline status banner, saves items locally if offline or if the connection drops mid-upload, renders a **"Queued offline (N)"** preview card + BottomNav `+` badge, and auto-syncs on reconnect.
 4. **Viewer**:
-   - Full-screen with swipe between items (plus `←`/`→`/`Esc` keyboard shortcuts and desktop prev/next arrows), "I'm in this", like heart with live count, download, and owner private/delete controls.
+   - Full-screen with swipe between items (plus `←`/`→`/`Esc` keyboard shortcuts and desktop prev/next arrows), header `"Official"` pill + bottom-left verified badge on Official Photographer uploads, "I'm in this", like heart with live count, download, and owner private/delete controls.
 5. **Find me**:
    - **Allow face search** ON/OFF toggle (`POST /search/face/discoverable`), also available on **Me**.
    - Consent sheet → **Revolut-style fullscreen live front-camera verification (`getUserMedia`)** with real-time SCRFD landmark pose tracking via `POST /search/face/probe` (no photo upload picker). Automatically guides and verifies **Center → Left → Opposite side** with live oval ring color/progress, framing prompts (`Move closer`, `Center your face`, `Turn slightly left`, `Turn to the other side`), haptic feedback, and a green verified checkmark. Shows a clear HTTPS/permission prompt if the live camera is unavailable instead of silently opening an image uploader.
@@ -276,11 +282,11 @@ Design rules:
    - Explicit scanning spinner state, results grid with checkboxes showing only photos not already in "Photos of me" (with an "all caught up" state if every match is already saved) → "Add to my photos".
 6. **My Story** & **Festival Wrapped** (`/wrapped`):
    - **Festival Wrapped** banner (also accessible from **Me**) opens a fullscreen tap/swipe Spotify-Wrapped-style story deck showing your festival persona, key stats, **Your Festival Duo!** (detected via shared `appearances` or automatic face-embedding clustering — no tagging required), **what you were doing during each festival event** (matched to organizer schedule slots or auto time-of-day chapters), AI top shot, and a canvas-generated shareable PNG summary card.
-   - Buttons: **Story / Hype edit / Collage** → a sheet: photo filters (with live counts) and the music (Auto or a festival track with a ▶ 10 s preview) → **Preview photos** (✕ to remove, long-press + drag to reorder; each edit re-fits the beat and updates the length) → Create.
+   - Buttons: **My Story / Hype edit / Collage** → in **My Story**, pick between **Classic Story** (Python AI with photo filters, music picker, and drag/remove `Preview photos`) or the two **Remotion** templates (**Cinema Recap** · 12 shots, **Kinetic Hype** · 10 shots with exact-count gallery selector). **Hype edit** and **Collage** use the Python AI flow.
    - Live progress (poll every 2s) → player → share via the Web Share API (file) or download.
 7. **Me**: "Photos of me" (with **Download all** `.zip` export) / "Favorites" / "My uploads" tabs, quick **Wrapped** button, **Allow face search** toggle, right-side **My festivals** switcher drawer, sign out on this device.
 8. **Organizer landing** `/landing` (public, responsive for phone and desktop; linked from the code-entry screen as "Organizing a festival?"): hero with **List your festival** (→ signup) and log in, how it works, and what the festival gets (crowd uploads, branding, shareable videos, Find me, private uploads). Visuals are CSS mock-ups; it only advertises features that work today.
-9. **Admin** `/admin` (organizer login at `/organizer/login`, signup at `/organizer/signup`): shows only your festivals; create a festival (requires uploading a festival logo photo; custom codes must be 6-char `[A-Z0-9]{6}` or left blank to auto-generate), replace festival logo, show its QR, upload tracks, upload video stickers / a border frame, manage **Schedule & events (Wrapped)** (plus 1-tap sample schedule), trigger and view the recap, see stats.
+9. **Admin** `/admin` (organizer login at `/organizer/login`, signup at `/organizer/signup`): shows only your festivals; create a festival (requires uploading a festival logo photo; custom codes must be 6-char `[A-Z0-9]{6}` or left blank to auto-generate), replace festival logo, show its QR, upload tracks, upload video stickers / a border frame, grant/revoke **Official photographers** verified badges, manage **Schedule & events (Wrapped)** (plus 1-tap sample schedule), trigger and view the recap, see stats.
 
 ---
 
