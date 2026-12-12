@@ -1,0 +1,383 @@
+# AGENTS.md: Photoval
+
+> **This is the single source of truth for this project.** Every coding agent (Claude Code, Codex, Cursor, …) and every human teammate reads this file before working. Hackathon staff can review it to see what we planned, why, and how we work.
+> **If a decision changes, update this file in the same PR.**
+
+---
+
+## 1. What we're building
+
+**Photoval** is a mobile-first web app (installable PWA) for festival attendees. It does four things:
+
+1. **Upload**: anyone at the festival uploads photos and short clips from *before*, *during*, and *after* the festival.
+2. **AI story videos**: the system picks the best shots with computer vision and auto-generates vertical videos and collages set to the festival's music, telling the whole story of the experience.
+3. **Find me**: a user scans their face, and Photoval finds every photo in the gallery they appear in.
+4. **Tag people**: tap a detected face and tag a friend.
+
+Context: a 24h hackathon with a team of 3.
+
+Hard constraints:
+- **Everything is free.**
+- **Host locally wherever possible.**
+- **Easy to scale.**
+- **As easy as possible to use on a phone.**
+
+---
+
+## 2. Decisions (validated with the team)
+
+| Topic | Decision |
+|---|---|
+| Stack | React + Vite + TypeScript + Tailwind (PWA) · FastAPI (Python 3.11) · Python worker (Dramatiq on Redis) · PostgreSQL 16 + pgvector · MinIO (S3-compatible) · FFmpeg |
+| Hardware | Windows laptop with an NVIDIA GPU. **Hybrid setup**: Postgres / Redis / MinIO / Caddy run in Docker; the API and the GPU worker run **natively** in a Python venv |
+| Auth | **No accounts.** Festival code or QR → pick a nickname → anonymous device token (stored in `localStorage`, sent as `Authorization: Bearer`) |
+| Visibility | Media is **public within the festival** by default. The uploader can mark an item **private**: hidden from the gallery, face search and recap, but still used in the uploader's own story |
+| Phases (pre/during/post) | **EXIF date only**: compare `DateTimeOriginal` (video: ffprobe `creation_time`) to the festival's start/end in the festival's timezone. If there's no EXIF, use the **upload time** |
+| Music | The festival admin uploads **licensed / royalty-free** tracks per festival. No copyrighted lineup tracks |
+| Generated outputs | Personal **Story** (~45–60s, chapters pre → during → post) · personal **Hype edit** (~15–20s, festival phase only, cut on every beat) · festival-wide **Recap** (Story preset, best photos of everyone) · **Collage** image (3×3). All **9:16, 1080×1920** |
+| Face privacy | **Explicit consent.** The selfie embedding is computed in memory, used for the search, then **discarded, never stored**. Only face vectors from gallery photos are stored. There's a "Hide me" opt-out |
+| Tagging | **Manual tap-to-tag**: tap a detected face box → pick a festival member's nickname. No automatic propagation |
+| Uploads | Photos (JPEG / PNG / HEIC) **and short videos (≤ 15s)** |
+| AI photo selection | Weighted quality score (§6) + CLIP near-duplicate removal + MMR diversity |
+| Demo data | A seed script bulk-imports a folder (CC-licensed Unsplash/Pexels festival photos + our own hackathon selfies/group shots) |
+| Brand / language | **Photoval**, English UI |
+
+---
+
+## 3. Architecture
+
+```
+ Phone (PWA)
+     │ HTTPS (required for camera access)
+     ▼
+ Cloudflare quick tunnel (free, no account)  ──►  Caddy :8080 (Docker)
+                                                 ├─ /        → frontend (Vite dev :5173 or static build)
+                                                 ├─ /api     → FastAPI :8000 (native, venv)
+                                                 └─ /media   → MinIO bucket "photoval" (public-read, UUID keys)
+
+ FastAPI ──► PostgreSQL + pgvector (Docker :5432)
+    │
+    └─ enqueue ─► Redis (Docker :6379) ─► Dramatiq worker (native, CUDA GPU)
+                                            ├─ InsightFace / OpenCLIP / OpenCV / librosa
+                                            ├─ FFmpeg (h264_nvenc)
+                                            └─ reads/writes MinIO (Docker :9000, console :9001)
+```
+
+- **Uploads** go through the API, which streams them into MinIO. **Downloads** are served from `/media/...` through Caddy. Object keys are random UUIDs. Private items are served via `GET /api/media/{id}/file`, which checks the token.
+- **Why the hybrid setup:** GPU inside Docker on Windows needs WSL2 + the NVIDIA Container Toolkit, which can eat hours at a hackathon. Dockerfiles for the API and worker still exist for the scaling story.
+- **Scaling story:**
+  - The API is stateless → N replicas behind a load balancer.
+  - Workers scale horizontally on GPU nodes (queue-based).
+  - MinIO → S3 / Cloudflare R2 with only an env change.
+  - Postgres → any managed Postgres with pgvector.
+  - Caddy → any CDN or ingress.
+
+### Windows gotchas (read before setting up the worker)
+- **RQ and Celery don't work well on Windows** (they rely on fork). We use **Dramatiq**: `dramatiq worker.tasks --processes 1 --threads 2`.
+- Install **torch with CUDA first**, then `onnxruntime-gpu`. `import torch` **before** `onnxruntime` so the CUDA/cuDNN DLLs are loaded.
+- Everything must fall back to CPU (`CUDAExecutionProvider` → `CPUExecutionProvider`) if the GPU setup fails.
+- FFmpeg must be on `PATH`. Check it with `ffmpeg -encoders | findstr nvenc`.
+
+---
+
+## 4. Repo layout
+
+```
+AGENTS.md  CLAUDE.md  README.md
+docker-compose.yml        postgres (pgvector/pgvector:pg16), redis, minio, caddy
+Caddyfile
+.env.example              copy to .env, never commit .env
+backend/
+  pyproject.toml
+  app/                    FastAPI app
+    main.py config.py db.py models.py schemas.py storage.py auth.py
+    routers/  festivals.py members.py media.py search.py tags.py renders.py admin.py
+  worker/                 Dramatiq worker (GPU)
+    broker.py tasks.py check_gpu.py
+    ingest/   exif.py thumbs.py phase.py video_probe.py frames.py
+    vision/   faces.py (InsightFace buffalo_l)  clip.py (OpenCLIP ViT-L-14)  quality.py  aesthetic.py
+    render/   beats.py (librosa)  select.py  story.py  hype.py  collage.py  ffmpeg.py
+  alembic/                DB migrations
+  scripts/seed.py         bulk import a folder into a festival
+  tests/
+frontend/
+  src/
+    pages/ components/ api/ (client + types.ts) hooks/
+  vite.config.ts          (vite-plugin-pwa)
+```
+
+---
+
+## 5. Data model (PostgreSQL + pgvector)
+
+| Table | Columns |
+|---|---|
+| `festivals` | id, name, code (short, unique), start_at, end_at, timezone, cover_key |
+| `members` | id, festival_id, nickname, token_hash, created_at |
+| `media` | id, festival_id, uploader_id, kind (`photo`\|`video`), key, thumb_key, proxy_key, w, h, duration, taken_at, taken_at_source (`exif`\|`upload`), phase (`pre`\|`during`\|`post`), is_private, status (`pending`\|`processing`\|`ready`\|`failed`), scores jsonb, score float, clip_emb vector(768), best_segment jsonb (videos) |
+| `faces` | id, media_id, frame_ts (videos), bbox jsonb, det_score, emb vector(512), search_blocked bool, tagged_member_id (nullable) **plus an HNSW index on `emb` with cosine ops** |
+| `appearances` | member_id, media_id, source (`search`\|`tag`). This stores "photos of me" as **plain links, not biometrics** |
+| `tracks` | id, festival_id, title, key, bpm, beats jsonb, downbeats jsonb |
+| `renders` | id, festival_id, member_id (nullable for recap), kind (`story`\|`hype`\|`recap`\|`collage`), status, progress, output_key, params jsonb, error |
+
+---
+
+## 6. Processing pipeline (worker)
+
+1. **Ingest** (one job per uploaded item):
+   - Decode the file (HEIC via `pillow-heif`) and fix EXIF orientation.
+   - Write webp thumbnails at 400px and 1080px.
+   - Read the capture time and compute the phase (§2).
+2. **Video**:
+   - Transcode a 720p H.264 proxy (`h264_nvenc`).
+   - Sample 1 fps and run faces + CLIP + quality on each frame.
+   - `best_segment` = the 2–4s window with the highest average score. The poster frame becomes the thumbnail.
+3. **Faces**:
+   - InsightFace `buffalo_l` (SCRFD detector + ArcFace 512-d) produces boxes + embeddings → stored in `faces`.
+4. **CLIP + quality score**:
+
+   ```
+   score = 0.30 * aesthetic   (LAION aesthetic predictor on CLIP ViT-L-14 embedding)
+         + 0.20 * sharpness   (OpenCV Laplacian variance, normalized)
+         + 0.10 * exposure    (histogram not clipped)
+         + 0.20 * people      (faces, bigger/central faces; +bonus if the requesting member appears; the bonus is applied at selection time)
+         + 0.20 * vibe        (CLIP zero-shot: "concert stage lights", "crowd at festival", "friends hugging", ...)
+   ```
+
+5. **Selection** (`render/select.py`):
+   - Build the candidate set.
+     - Story/Hype: own uploads + `appearances`.
+     - Recap: all public items.
+   - Pick in score order and **drop items with CLIP cosine > 0.92** to an already-picked item.
+   - Use **MMR** to keep the picks diverse.
+   - Take the top-N per phase, sorted chronologically.
+6. **Beats**:
+   - Run librosa beat/downbeat tracking **once, when a track is uploaded**, and store the results on `tracks`.
+7. **Render** (`render/ffmpeg.py`, NVENC, 1080×1920 @ 30fps):
+   - Each photo becomes a segment with zoompan Ken Burns and a blurred-background fill for non-9:16 images.
+   - Each clip becomes a segment trimmed to `best_segment`.
+   - Segments are cut to the **beat grid**, then concatenated and muxed with the track (fade in/out).
+   - **Story**:
+     - Chapter title cards ("Before" / "The Festival" / "After") using `drawtext`.
+     - Cut every 2–4 beats, with crossfades.
+   - **Hype**:
+     - Festival phase only.
+     - Hard cut on **every** beat.
+     - Punch-zoom + white flash on downbeats.
+   - **Collage**: Pillow 3×3 grid of the top 9 with festival branding (1080×1920 PNG).
+   - Progress is written to `renders.progress`, and the frontend polls it.
+
+Tunable thresholds (put them in `config.py`, not inline): face match cosine similarity **≈ 0.40** (tune on real data), dedupe **0.92**.
+
+---
+
+## 7. API (FastAPI, prefix `/api`)
+
+Auth: member token in `Authorization: Bearer <token>`. Admin endpoints need the `X-Admin-Key` header (value from `.env`).
+
+| Method & path | Purpose |
+|---|---|
+| `POST /festivals/{code}/join` `{nickname}` | → `{token, member, festival}` |
+| `GET /festivals/{code}` | Public festival info |
+| `POST /media` (multipart, multiple files, `is_private`, optional `taken_at`) | Upload → enqueue ingest |
+| `GET /media?phase=&cursor=` | Gallery feed (public + own private) |
+| `GET /media/{id}` | Detail, including faces (bbox) + tags |
+| `PATCH /media/{id}` | Toggle private (owner only) |
+| `DELETE /media/{id}` | Delete (owner only) |
+| `GET /media/{id}/file` | Serve a private item (owner only) |
+| `POST /search/face` (selfie + `consent=true`) | Ranked matches. Excludes others' private items and `search_blocked` faces. **The embedding is never persisted** |
+| `POST /search/face/hide-me` (selfie) | Sets `search_blocked` on matching faces |
+| `POST /appearances` `{media_ids}` · `GET /me/photos` | "Add to my photos" / list them |
+| `GET /members?q=` | Nickname search (for tagging) |
+| `POST /faces/{id}/tag` `{member_id}` · `DELETE /faces/{id}/tag` | Tag / untag. A tag also creates an `appearances` row |
+| `POST /renders` `{kind}` · `GET /renders/{id}` · `GET /me/renders` | Generate a story / hype / collage, then poll status |
+| `POST /admin/festivals` | Create a festival |
+| `POST /admin/festivals/{id}/tracks` | Upload a music track (beats are computed on upload) |
+| `POST /admin/festivals/{id}/recap` | Trigger the festival recap |
+| `GET /admin/festivals/{id}/stats` · `GET /admin/festivals/{id}/qr.png` | Stats / join QR code |
+
+**Contract rule:** request/response models live in `backend/app/schemas.py` (pydantic) and are mirrored in `frontend/src/api/types.ts`. If you change one, change the other in the same PR.
+
+---
+
+## 8. Frontend screens (mobile-first)
+
+Design rules:
+- Bottom navigation within thumb reach.
+- Big tap targets (≥ 44px).
+- Works one-handed.
+- Dark theme by default (festival at night).
+- Loading, empty and error states on every screen.
+
+1. **Join**: open via the QR deep link `/f/{code}` or enter the code → nickname → done.
+2. **Gallery**:
+   - Masonry grid with phase tabs **Before / During / After** and infinite scroll.
+   - Video tiles autoplay muted.
+3. **Upload** (floating + button):
+   - Native multi-select from the camera roll.
+   - Client-side resize to 2048px (`browser-image-compression`) to save festival 4G. Keep EXIF, or read `taken_at` client-side and send it along.
+   - Reject videos over 15s client-side.
+   - Per-file progress and a private toggle.
+4. **Viewer**:
+   - Full-screen with swipe between items.
+   - Face circles overlaid → tap → nickname picker to tag.
+   - Owner can delete or toggle private.
+5. **Find me**:
+   - Consent sheet → front camera (`<input type="file" accept="image/*" capture="user">`, with getUserMedia as an upgrade).
+   - Results grid with checkboxes → "Add to my photos".
+   - A "Hide me from search" link.
+6. **My Story**:
+   - Buttons: **Story / Hype edit / Collage**.
+   - Live progress (poll every 2s) → player → share via the Web Share API (file) or download.
+7. **Admin** `/admin`: create a festival, show its QR, upload tracks, trigger and view the recap, see stats.
+
+---
+
+## 9. Team, ownership & timeline
+
+| Owner | Area | Owns directories |
+|---|---|---|
+| **A**: Backend/Infra | API, DB, storage, auth, admin, seed, tunnel | `docker-compose.yml`, `Caddyfile`, `backend/app/`, `backend/alembic/`, `backend/scripts/` |
+| **B**: AI/Worker/Render | ingest, vision, selection, beats, video/collage rendering | `backend/worker/` |
+| **C**: Frontend | PWA, all screens, design | `frontend/` |
+
+Shared files (`AGENTS.md`, `backend/app/schemas.py`, `frontend/src/api/types.ts`, `backend/app/models.py`): announce changes to the team, and keep PRs small.
+
+| Hours | A | B | C |
+|---|---|---|---|
+| 0–2 | docker-compose, Caddy, FastAPI skeleton, models + alembic, tunnel tested on a phone | venv, verify CUDA (`check_gpu.py`: torch + onnxruntime + InsightFace + CLIP) | Vite + Tailwind + PWA scaffold, routing, design tokens |
+| 2–8 | join/token, upload → MinIO, gallery API, enqueue ingest | ingest: thumbs, EXIF, phase, faces, CLIP, scores | Join, Gallery, Upload screens |
+| 8–14 | face search, appearances, tags, renders API | beats, selection, Story renderer, then Hype | Viewer + tagging, Find me, My Story |
+| 14–18 | admin endpoints, seed script, recap job | collage, video ingest (proxy, frames, best segment) | Admin page, video tiles, share |
+| 18–21 | bug bash, load seed data (150+ items) | tune thresholds and render looks | polish, empty/loading states, PWA icons |
+| 21–24 | **everyone**: buffer · pre-render backup videos · pitch deck · rehearse the demo on real phones over the tunnel | | |
+
+**Cut-line priority.** If time runs short, drop from the bottom; never start a lower item while a higher one is broken.
+1. Join / upload / gallery
+2. Ingest + face search
+3. Story video
+4. Hype edit
+5. Collage
+6. Tagging
+7. Recap
+8. Video uploads (riskiest; start only once the photo pipeline is solid)
+
+---
+
+## 10. Workflow rules (for agents and humans)
+
+### Git
+- `main` must always run. Work on **feature branches**: `feat/<area>-<thing>` (e.g. `feat/worker-faces`, `feat/fe-gallery`), `fix/<thing>`, `docs/<thing>`.
+- **Small PRs** into `main`, merged fast. Rebase on `main` often, since three people are pushing for 24h.
+- **Conventional commits**: `feat(worker): add face detection`, `fix(api): ...`, `docs: ...`, `chore: ...`.
+- Stay inside your owner's directories unless the change is coordinated.
+- Never commit `.env`, model weights, uploaded media, `seed_photos/`, `node_modules/`, or `.venv/`.
+
+### Coding conventions
+- **Python:**
+  - 3.11, type hints everywhere, pydantic v2 schemas.
+  - `ruff` for lint + format.
+  - SQLAlchemy 2.0 + Alembic for DB changes (never hand-edit a DB).
+  - Config only via `app/config.py` (pydantic-settings, reads `.env`).
+- **TypeScript:**
+  - `strict` mode, ESLint + Prettier.
+  - Functional React components + hooks.
+  - Tailwind for styling.
+  - All API calls go through `frontend/src/api/` (no inline `fetch` in components).
+- Heavy work (anything over ~200ms, or anything touching ML/FFmpeg) **always** runs in the worker, never inside a request handler. One exception: `POST /search/face`, which embeds a single selfie synchronously. That uses a shared model instance in the API process.
+- Models are loaded **once per process** (module-level lazy singletons), never per job.
+- Every worker job must be **idempotent** (safe to retry) and must set `status=failed` + `error` on exception.
+
+### Privacy rules (non-negotiable)
+- Selfie images and selfie embeddings are **never persisted**: no DB, no disk, no logs.
+- Face search requires `consent=true` in the request, and the UI shows a consent sheet first.
+- Private media never appears to anyone except its uploader: gallery, search, recap, other people's stories.
+- `search_blocked` faces are never returned by face search.
+
+### Definition of done
+- [ ] Tests for the logic pass (`pytest backend/tests`, frontend `npm run lint && npm run build`).
+- [ ] Works **on a real phone over the tunnel**, not just on desktop.
+- [ ] No new secrets in git. `.env.example` is updated if a new variable was added.
+- [ ] `AGENTS.md` is updated if a decision, endpoint, table or command changed, and the status checklist (§12) is ticked.
+
+---
+
+## 11. How to run
+
+> Prerequisites: Docker Desktop, Python 3.11, Node 20+, FFmpeg on PATH, NVIDIA driver + CUDA 12, `cloudflared`.
+
+```powershell
+# 0. config
+copy .env.example .env
+
+# 1. infra (Postgres+pgvector, Redis, MinIO, Caddy)
+docker compose up -d
+
+# 2. backend (native venv)
+cd backend
+py -3.11 -m venv .venv; .\.venv\Scripts\Activate.ps1
+pip install torch --index-url https://download.pytorch.org/whl/cu124   # CUDA torch FIRST
+pip install -e ".[dev]"
+alembic upgrade head
+python -m worker.check_gpu            # must list CUDA for torch + onnxruntime
+uvicorn app.main:app --reload --port 8000
+
+# 3. worker (second terminal, same venv)
+dramatiq worker.tasks --processes 1 --threads 2
+
+# 4. frontend (third terminal)
+cd frontend; npm install; npm run dev  # :5173, proxied by Caddy at :8080
+
+# 5. phone access (HTTPS, needed for the camera)
+cloudflared tunnel --url http://localhost:8080
+
+# seed demo data
+python scripts/seed.py --festival DEMO --dir ./seed_photos
+
+# tests
+pytest backend/tests
+```
+
+---
+
+## 12. Status checklist
+
+Tick these as features land on `main`.
+
+- [x] Plan & workflow documented (this file)
+- [ ] Infra: docker-compose (Postgres+pgvector, Redis, MinIO, Caddy) + tunnel tested on a phone
+- [ ] GPU check passes (torch + onnxruntime + InsightFace + CLIP on CUDA)
+- [ ] DB models + migrations
+- [ ] Join with festival code → token
+- [ ] Upload (photos) → MinIO → ingest job
+- [ ] Ingest: thumbnails, EXIF, phase
+- [ ] Faces detected + embeddings stored
+- [ ] CLIP embedding + quality score
+- [ ] Gallery with phase tabs
+- [ ] Find me (face search with consent) + "add to my photos"
+- [ ] Hide me opt-out
+- [ ] Beat detection on track upload
+- [ ] Selection (score + dedupe + MMR)
+- [ ] Story video render
+- [ ] Hype edit render
+- [ ] Collage image
+- [ ] Tap-to-tag faces
+- [ ] Admin page (festival, QR, tracks, stats)
+- [ ] Festival recap
+- [ ] Video uploads (proxy, frames, best segment)
+- [ ] PWA installable, icons, polish
+- [ ] Seed data loaded (150+ items)
+- [ ] Backup videos pre-rendered, pitch deck, demo rehearsed
+
+---
+
+## 13. Demo script (target: 3 minutes)
+
+1. Scan the QR code on the screen → join as a nickname (5 seconds, no account).
+2. Upload a few photos from the phone → they appear under **Before / During / After** automatically.
+3. **Find me**: take a selfie → every photo of me across the gallery shows up → add them to my photos.
+4. Tap a face → tag a teammate.
+5. **Generate Story** → watch progress → play the beat-synced vertical video → share to Instagram.
+6. **Hype edit** + **Collage** for quick social posts.
+7. Organizer view → **Festival recap** on the big screen.
+8. Closing slide: free, open-source models, privacy by design (selfies never stored), and the scaling story.
