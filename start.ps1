@@ -88,8 +88,26 @@ try {
     Start-App "frontend" "npm.cmd" "run dev -- --strictPort" $frontend
     if ($Tunnel) { Start-App "tunnel" "cloudflared" "tunnel --url http://localhost:8080" $root }
 
-    Write-Host "`nPhotoval: http://localhost:8080  (organizer: /admin). Ctrl+C to stop." -ForegroundColor Green
-    if ($Tunnel) { Write-Host "Phone URL: look for the trycloudflare.com link in the output." -ForegroundColor Green }
+    Write-Host "`n============================================================" -ForegroundColor Green
+    Write-Host "  Photoval is running!  (Press Ctrl+C to stop)" -ForegroundColor Green
+    Write-Host "============================================================" -ForegroundColor Green
+    Write-Host "`nLocal (this machine):"
+    Write-Host "  App (Gallery / Home) : http://localhost:8080" -ForegroundColor Cyan
+    Write-Host "  Admin / Organizer    : http://localhost:8080/admin  (key: ADMIN_KEY in .env)" -ForegroundColor Cyan
+    Write-Host "  Find me (Face search): http://localhost:8080/find" -ForegroundColor Cyan
+    Write-Host "  Upload               : http://localhost:8080/upload" -ForegroundColor Cyan
+    Write-Host "  My Story / Renders   : http://localhost:8080/story" -ForegroundColor Cyan
+    Write-Host "  Me (My photos)       : http://localhost:8080/me" -ForegroundColor Cyan
+    Write-Host "  Join deep link       : http://localhost:8080/f/<CODE>" -ForegroundColor Cyan
+    Write-Host "  API Docs (Swagger)   : http://localhost:8080/api/docs" -ForegroundColor Cyan
+    Write-Host "  API Health           : http://localhost:8080/api/health" -ForegroundColor Cyan
+    Write-Host "  Vite Dev (direct)    : http://localhost:5173" -ForegroundColor Cyan
+    if ($Tunnel) {
+        Write-Host "`nPhone (Cloudflare Tunnel, HTTPS): look for the https://<...>.trycloudflare.com link in the output above." -ForegroundColor Green
+    } else {
+        Write-Host "`nTip: Run .\start.ps1 -Tunnel for an HTTPS phone URL (camera + PWA)." -ForegroundColor Yellow
+    }
+    Write-Host "============================================================`n" -ForegroundColor Green
 
     while (-not ($dead = $apps | Where-Object { $_.Process.HasExited })) { Start-Sleep -Seconds 1 }
     Write-Host "`n$($dead[0].Name) stopped (exit code $($dead[0].Process.ExitCode)). Shutting down the rest." -ForegroundColor Red
