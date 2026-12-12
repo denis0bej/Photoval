@@ -33,7 +33,9 @@ Hard constraints:
 | Auth | **No accounts.** Strictly 6-character uppercase alphanumeric festival code (or QR) → pick a nickname → tear the festival ticket pass (logo + nickname; drag or click/tap, 1s delay) → anonymous device token (stored in `localStorage`, sent as `Authorization: Bearer`, mirrored in an httpOnly `pv_token` cookie so `<img>`/`<video>` requests are authenticated) |
 | Visibility | Media is **public within the festival** by default. The uploader can mark an item **private**: hidden from the gallery, face search and recap, but still used in the uploader's own story |
 | Phases (pre/during/post) | **EXIF date only**: compare `DateTimeOriginal` (video: ffprobe `creation_time`) to the festival's start/end in the festival's timezone. If there's no EXIF, use the **upload time** |
-| Music | The festival admin uploads **licensed / royalty-free** tracks per festival. No copyrighted lineup tracks |
+| Music | The festival admin uploads **licensed / royalty-free** tracks per festival. No copyrighted lineup tracks. When creating a video the **user picks one of them** (with a 10 s preview) or **Auto** (a track long enough for the video) |
+| Video photos | The user narrows the photos with two filters: **Photos I'm in** (their "Photos of me") and **Photos I uploaded**. None = uploads + Photos of me; both = their uploads they're in. Then a **preview** shows exactly the photos the video will use; they can remove (✕) and reorder (long-press + drag) them before rendering |
+| Photo motion | Photos **hold still** in videos (no Ken Burns slide); `PHOTO_MOTION=0.10` brings the slow pan/zoom back. Beat effects, transitions and title cards still move |
 | Generated outputs | Personal **Story** (~45–60s, chapters pre → during → post) · personal **Hype edit** (~15–20s, festival phase only, cuts on strong beats with transitions, effects on the beats in between) · festival-wide **Recap** (Story preset, best photos of everyone) · **Collage** image (3×3). All **9:16, 1080×1920** |
 | Face privacy | **Explicit consent.** Selfie images and embeddings are **never stored on the server** (no DB, no disk, no logs). For one-tap refresh without re-scanning, the 3-angle face signature can be saved **strictly on the user's phone** (`localStorage`, wiped on "Forget my face" or leaving the festival). Only face vectors from gallery photos are stored in Postgres. There's a "Hide me" opt-out |
 | Tagging | **Manual tap-to-tag**: tap a detected face box → pick a festival member's nickname. No automatic propagation |
@@ -42,7 +44,7 @@ Hard constraints:
 | Demo data | A seed script bulk-imports a folder (CC-licensed Unsplash/Pexels festival photos + our own hackathon selfies/group shots) |
 | Brand / language | **Photoval**, English UI |
 | Face models | InsightFace **buffalo_l** ONNX files (SCRFD + ArcFace) run through our own small onnxruntime wrapper (`worker/vision/faces.py`), because the `insightface` pip package needs a C++ compiler on Windows. These models are licensed for non-commercial/research use: fine for the demo, swap them before any commercial launch. They run on **CPU** (`ONNX_DEVICE=cpu`, ~50–100 ms per photo) because onnxruntime-gpu 1.32 needs CUDA 13 DLLs while torch ships CUDA 12. CLIP and FFmpeg NVENC use the GPU |
-| Renderer | Frames are generated in Python (subpixel `warpAffine` Ken Burns, punch-zoom, flashes, fades) and piped into **one** FFmpeg NVENC process together with the music, so every cut is frame-accurate on the beat. The Story preset uses hard cuts on beats plus fades at chapter cards (no crossfades, which would break beat alignment) |
+| Renderer | Frames are generated in Python (subpixel `warpAffine` punch-zoom, optional Ken Burns, flashes, fades) and piped into **one** FFmpeg NVENC process together with the music, so every cut is frame-accurate on the beat. The Story preset uses hard cuts on beats plus fades at chapter cards (no crossfades, which would break beat alignment) |
 
 ---
 
@@ -159,11 +161,12 @@ frontend/
    - Run librosa beat/downbeat tracking **once, when a track is uploaded**, and store the results on `tracks`.
    - Each beat also gets a **strength** (0..1: onset peak near the beat + loudness), so drops and big hits score high. Tracks uploaded before this have none; run `python scripts/reanalyze_tracks.py`, otherwise the renderer falls back to "downbeats are strong".
 7. **Render** (`render/compose.py`, frames piped into FFmpeg NVENC, 1080×1920 @ 30fps):
-   - Each photo becomes a segment with Ken Burns motion. Wide photos are first **face-aware cropped** (to 4:5 when there are faces, widened until every face fits; to 1:1 without faces), then placed on a blurred-background fill.
+   - Each photo becomes a segment (held still by default; `PHOTO_MOTION` > 0 adds Ken Burns). Wide photos are first **face-aware cropped** (to 4:5 when there are faces, widened until every face fits; to 1:1 without faces), then placed on a blurred-background fill.
    - Each clip becomes a segment trimmed to `best_segment`.
    - Segments are cut to the **beat grid**, then muxed with the track (fade in/out).
    - **Beat hierarchy** (issue #21, `render/fx.py`): cuts only fall on **strong beats** (beat 1 or 3 of the bar) and carry a **transition centered on the beat** (whip-pan, zoom-through, flash, glitch, crossfade), so its visual hit lands exactly on the beat and the frame count is unchanged. The **weak beats** inside a photo get short **effects** (zoom pulse, exposure pulse, shake, RGB split, vignette) whose intensity follows the beat strength. The biggest energy jump in the used part of the track is the **drop** and gets a full-strength zoom-through.
-   - Ken Burns moves **towards the faces** (push in / pull back from the size-weighted face center); without faces it alternates push-in, pan and pull-back.
+   - If `PHOTO_MOTION` > 0, Ken Burns moves **towards the faces** (push in / pull back from the size-weighted face center); without faces it alternates push-in, pan and pull-back. Photo segments and title-card freeze frames use the same value, so card hand-overs stay seamless.
+   - The selection (or the user's own ordered `media_ids`) and the beat fitting live in `job.make_plan()`, used by both the preview endpoint and the render, so **the preview is exactly what gets rendered**.
    - Tracks are picked among those long enough for the video (else the longest).
    - **Title cards** (`render/titles.py`): each card has its own animated, beat-aware style and covers only part of the screen, over a dimmed freeze-frame of the photo that follows it:
      - intro **slab** (angled colour bands with the festival name and dates),
@@ -209,7 +212,10 @@ Auth: member token in `Authorization: Bearer <token>`. Admin endpoints need the 
 | `POST /appearances` `{media_ids}` · `GET /me/photos` | "Add to my photos" / list them |
 | `GET /members?q=` | Nickname search (for tagging) |
 | `POST /faces/{id}/tag` `{member_id}` · `DELETE /faces/{id}/tag` | Tag / untag. A tag also creates an `appearances` row |
-| `POST /renders` `{kind}` · `GET /renders/{id}` · `GET /renders/{id}/file` · `GET /me/renders` | Generate a story / hype / collage, then poll status. `/me/renders` also includes finished festival recaps |
+| `POST /renders` `{kind, track_id?, with_me?, by_me?, media_ids?}` · `GET /renders/{id}` · `GET /renders/{id}/file` · `GET /me/renders` | Generate a story / hype / collage, then poll status. `track_id` null = Auto; `media_ids` = the user's ordered selection from the preview (re-filtered server-side, so privacy rules still apply). `/me/renders` also includes finished festival recaps |
+| `POST /renders/plan` (same body) | Preview: the media the video will use, in order (with chapters for a story), the track and the length. Send it again with `media_ids` after edits |
+| `GET /renders/candidates?with_me=&by_me=` | How many photos each filter gives (for the live counts) |
+| `GET /tracks` · `GET /tracks/{id}/audio` | The festival's tracks for the picker (with `preview_start`) and their audio (Range support) |
 | `DELETE /appearances/{media_id}` | Remove from "photos of me" |
 | `POST /admin/festivals` | Create a festival (multipart: required logo photo, optional 6-char `[A-Z0-9]{6}` code, auto-generated if blank) |
 | `POST /admin/festivals/{id}/logo` | Replace a festival's logo image |
@@ -253,7 +259,7 @@ Design rules:
    - Explicit scanning spinner state, results grid with checkboxes showing only photos not already in "Photos of me" (with an "all caught up" state if every match is already saved) → "Add to my photos".
    - A "Hide me from search" link (uses live camera verification and wipes any local face profile).
 6. **My Story**:
-   - Buttons: **Story / Hype edit / Collage**.
+   - Buttons: **Story / Hype edit / Collage** → a sheet: photo filters (with live counts) and the music (Auto or a festival track with a ▶ 10 s preview) → **Preview photos** (✕ to remove, long-press + drag to reorder; each edit re-fits the beat and updates the length) → Create.
    - Live progress (poll every 2s) → player → share via the Web Share API (file) or download.
 7. **Me**: "Photos of me" / "My uploads" tabs, leave the festival on this device.
 8. **Admin** `/admin`: create a festival (requires uploading a festival logo photo; custom codes must be 6-char `[A-Z0-9]{6}` or left blank to auto-generate), replace festival logo, show its QR, upload tracks, trigger and view the recap, see stats.

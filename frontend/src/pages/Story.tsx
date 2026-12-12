@@ -215,6 +215,7 @@ function CreateSheet({ kind, onClose, onCreated }: { kind: Kind | null; onClose:
     setStep("options");
     setPlan(null);
     setError(null);
+    setTrackId(null); // every new video starts on Auto
     if (kind !== "collage") api.tracks().then(setTracks).catch(() => setTracks([]));
   }, [kind]);
 
@@ -223,7 +224,14 @@ function CreateSheet({ kind, onClose, onCreated }: { kind: Kind | null; onClose:
     api.renderCandidates(withMe, byMe).then(setCounts).catch(() => setCounts(null));
   }, [kind, withMe, byMe]);
 
-  const base = () => ({ kind: kind!, with_me: withMe, by_me: byMe, track_id: trackId });
+  // trackId = the user's choice (null = Auto). Once previewed, edits and the render reuse the track the preview
+  // was fitted to (Auto resolved), without changing what the picker shows.
+  const base = (locked = false) => ({
+    kind: kind!,
+    with_me: withMe,
+    by_me: byMe,
+    track_id: locked && plan?.track ? plan.track.id : trackId,
+  });
 
   function applyPlan(p: PlanOut) {
     setPlan(p);
@@ -236,7 +244,6 @@ function CreateSheet({ kind, onClose, onCreated }: { kind: Kind | null; onClose:
     try {
       const p = await api.planRender(base());
       applyPlan(p);
-      if (p.track) setTrackId(p.track.id); // lock in what Auto picked, so the video matches this preview
       setStep("preview");
     } catch (e) {
       setError((e as Error).message);
@@ -251,7 +258,7 @@ function CreateSheet({ kind, onClose, onCreated }: { kind: Kind | null; onClose:
     if (!next.length) return;
     const seq = ++replanSeq.current;
     try {
-      const p = await api.planRender({ ...base(), media_ids: next.map((r) => r.id) });
+      const p = await api.planRender({ ...base(true), media_ids: next.map((r) => r.id) });
       if (seq === replanSeq.current) applyPlan(p);
     } catch (e) {
       if (seq === replanSeq.current) setError((e as Error).message);
@@ -262,7 +269,7 @@ function CreateSheet({ kind, onClose, onCreated }: { kind: Kind | null; onClose:
     setBusy(true);
     setError(null);
     try {
-      await api.createRender({ ...base(), media_ids: rows.map((r) => r.id) });
+      await api.createRender({ ...base(true), media_ids: rows.map((r) => r.id) });
       onCreated();
       onClose();
     } catch (e) {
