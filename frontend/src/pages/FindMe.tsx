@@ -1,50 +1,95 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import type { FaceMatch } from "../api/types";
-import { IconFace } from "../components/Icons";
+import { IconFace, IconX } from "../components/Icons";
 import { MediaTile } from "../components/MediaGrid";
-import { Button, Empty, ErrorNote, Sheet } from "../components/Ui";
+import { Button, Empty, ErrorNote, Sheet, Spinner } from "../components/Ui";
 
 type Mode = "search" | "hide";
 
 export default function FindMe() {
   const nav = useNavigate();
   const input = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
   const [consentOpen, setConsentOpen] = useState(false);
   const [consent, setConsent] = useState(false);
   const [mode, setMode] = useState<Mode>("search");
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraReady, setCameraReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [matches, setMatches] = useState<FaceMatch[] | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
 
+  /** Stop all active camera tracks and close the in-app viewfinder. */
+  function stopCamera() {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    setCameraOpen(false);
+    setCameraReady(false);
+  }
+
+  // Bind the MediaStream after React mounts the <video> element so the preview never opens blank.
+  useEffect(() => {
+    if (!cameraOpen || !streamRef.current || !videoRef.current) return;
+    const v = videoRef.current;
+    v.srcObject = streamRef.current;
+    v.play().catch(() => {});
+  }, [cameraOpen]);
+
+  // Always release the camera if the user navigates away while the viewfinder is open.
+  useEffect(() => stopCamera, []);
+
   function start(m: Mode) {
     setMode(m);
     setConsent(false);
+    setError(null);
+    setNotice(null);
     setConsentOpen(true);
   }
 
-  function openCamera() {
+  /**
+   * Prefer an in-app front camera (getUserMedia) over <input type="file" capture="user">:
+   * launching the external mobile camera app backgrounds Chrome, which drops Vite's dev HMR socket
+   * (or triggers OS tab eviction) and reloads the page on return — wiping search results.
+   * Falls back to the file/camera input when getUserMedia is unavailable (plain HTTP) or denied.
+   */
+  async function openCamera() {
     setConsentOpen(false);
-    input.current?.click();
+    if (!navigator.mediaDevices?.getUserMedia) {
+      input.current?.click();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 1280 } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      setCameraReady(false);
+      setCameraOpen(true);
+    } catch {
+      // Camera permission denied or unavailable — fall back to file/native picker.
+      input.current?.click();
+    }
   }
 
-  async function onSelfie(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
+  /** Send the in-memory selfie blob to face search or hide-me (never persisted client-side). */
+  async function scanBlob(blob: Blob) {
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
       if (mode === "search") {
-        const res = await api.faceSearch(file);
+        const res = await api.faceSearch(blob);
         setMatches(res.matches);
         setSelected(new Set(res.matches.map((m) => m.media.id)));
       } else {
-        const res = await api.hideMe(file);
+        const res = await api.hideMe(blob);
         setNotice(`Done — ${res.hidden_faces} matching face${res.hidden_faces === 1 ? "" : "s"} hidden from face search.`);
       }
     } catch (err) {
@@ -52,6 +97,34 @@ export default function FindMe() {
     } finally {
       setBusy(false);
     }
+  }
+
+  /** Capture a single <=960px JPEG frame in memory, release the camera immediately, and scan it. */
+  function captureFrame() {
+    const v = videoRef.current;
+    if (!v || !v.videoWidth || !v.videoHeight) return;
+    const scale = Math.min(1, 960 / Math.max(v.videoWidth, v.videoHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(v.videoWidth * scale);
+    canvas.height = Math.round(v.videoHeight * scale);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+    stopCamera();
+    canvas.toBlob(
+      (blob) => {
+        if (blob) void scanBlob(blob);
+      },
+      "image/jpeg",
+      0.88,
+    );
+  }
+
+  async function onSelfie(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    await scanBlob(file);
   }
 
   async function save() {
@@ -84,6 +157,12 @@ export default function FindMe() {
       <input ref={input} type="file" accept="image/*" capture="user" className="hidden" onChange={onSelfie} />
 
       <div className="px-4">
+        {busy && (
+          <div className="mb-4 flex items-center justify-center gap-3 rounded-2xl border border-line bg-ink-2 px-4 py-4 text-sm font-medium">
+            <Spinner /> {mode === "search" ? "Scanning gallery for your face…" : "Hiding your face from search…"}
+          </div>
+        )}
+
         {matches === null ? (
           <div className="flex flex-col items-center gap-5 rounded-3xl border border-line bg-ink-2 px-6 py-10 text-center">
             <div className="bg-festival flex size-20 items-center justify-center rounded-full">
@@ -105,7 +184,7 @@ export default function FindMe() {
               <div className="font-semibold">
                 {matches.length} photo{matches.length === 1 ? "" : "s"} found
               </div>
-              <button className="text-sm text-pink" onClick={() => start("search")}>
+              <button className="text-sm text-pink" disabled={busy} onClick={() => start("search")}>
                 Scan again
               </button>
             </div>
@@ -139,6 +218,44 @@ export default function FindMe() {
             <Button className="w-full" onClick={save} disabled={!selected.size} loading={busy}>
               Add {selected.size} to my photos
             </Button>
+          </div>
+        </div>
+      )}
+
+      {cameraOpen && (
+        <div className="fixed inset-0 z-50 flex flex-col bg-black">
+          <div className="pt-safe flex items-center justify-between px-4 pb-3">
+            <div className="text-sm font-semibold">Center your face in good light</div>
+            <button onClick={stopCamera} className="flex size-11 items-center justify-center rounded-full bg-white/10" aria-label="Close camera">
+              <IconX />
+            </button>
+          </div>
+          <div className="relative flex-1 overflow-hidden">
+            <video
+              ref={videoRef}
+              playsInline
+              muted
+              autoPlay
+              onLoadedMetadata={() => setCameraReady(true)}
+              className="size-full -scale-x-100 object-cover"
+            />
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <div className="h-72 w-56 rounded-full border-2 border-white/60 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]" />
+            </div>
+          </div>
+          <div className="pb-safe flex flex-col items-center gap-3 bg-black/90 px-4 pt-4">
+            <Button className="w-full max-w-xs" onClick={captureFrame} disabled={!cameraReady}>
+              {cameraReady ? "Take selfie & scan" : "Starting camera…"}
+            </Button>
+            <button
+              className="text-xs text-muted underline"
+              onClick={() => {
+                stopCamera();
+                input.current?.click();
+              }}
+            >
+              Use camera roll instead
+            </button>
           </div>
         </div>
       )}

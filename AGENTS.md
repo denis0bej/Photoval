@@ -221,7 +221,7 @@ Design rules:
    - Masonry grid with phase tabs **Before / During / After** and infinite scroll.
    - Video tiles autoplay muted.
 3. **Upload** (floating + button):
-   - Native multi-select from the camera roll.
+   - Native multi-select from the camera roll (uses a fallback when `crypto.randomUUID()` is unavailable so LAN HTTP phone testing works too).
    - Client-side resize to 2048px (`browser-image-compression`) to save festival 4G. Keep EXIF, or read `taken_at` client-side and send it along.
    - Reject videos over 15s client-side.
    - Per-file progress and a private toggle.
@@ -230,8 +230,8 @@ Design rules:
    - Face circles overlaid → tap → nickname picker to tag.
    - Owner can delete or toggle private.
 5. **Find me**:
-   - Consent sheet → front camera (`<input type="file" accept="image/*" capture="user">`, with getUserMedia as an upgrade).
-   - Results grid with checkboxes → "Add to my photos".
+   - Consent sheet → **in-app live front camera (`getUserMedia`)** with face guide overlay, capturing a ≤960px in-memory JPEG frame (avoids external camera app backgrounding Chrome / triggering dev HMR reloads that wipe results). Automatically falls back to `<input type="file" accept="image/*" capture="user">` when `getUserMedia` is unavailable or denied.
+   - Explicit scanning spinner state, results grid with checkboxes → "Add to my photos".
    - A "Hide me from search" link.
 6. **My Story**:
    - Buttons: **Story / Hype edit / Collage**.
@@ -391,7 +391,7 @@ pytest backend/tests
 Tick these as features land on `main`.
 
 - [x] Plan & workflow documented (this file)
-- [ ] Infra: docker-compose (Postgres+pgvector, Redis, SeaweedFS, Caddy) + tunnel tested on a phone
+- [x] Infra: docker-compose (Postgres+pgvector, Redis, SeaweedFS, Caddy) + tunnel tested on a phone
 - [x] GPU check passes (torch + CLIP on CUDA, face models on CPU, NVENC)
 - [x] DB models + migrations
 - [x] Join with festival code → token
@@ -399,8 +399,8 @@ Tick these as features land on `main`.
 - [x] Ingest: thumbnails, EXIF, phase
 - [x] Faces detected + embeddings stored (397 faces on the seed set, incl. crowds and an iPhone .mov)
 - [x] CLIP embedding + quality score
-- [ ] Gallery with phase tabs
-- [x] Find me (face search with consent) + "add to my photos" (API verified, 0.4–0.7 s per search; UI not yet tested on a phone)
+- [x] Gallery with phase tabs
+- [x] Find me (face search with consent) + "add to my photos" (API verified, 0.4–0.7 s per search; upgraded to in-app `getUserMedia` camera + fallback)
 - [ ] Hide me opt-out
 - [x] Beat detection on track upload
 - [x] Selection (score + dedupe + MMR)
@@ -408,7 +408,7 @@ Tick these as features land on `main`.
 - [x] Hype edit render
 - [x] Collage image
 - [x] Tap-to-tag faces (API verified; UI not yet tested on a phone)
-- [ ] Admin page (festival, QR, tracks, stats)
+- [x] Admin page (festival, QR, tracks, stats)
 - [x] Festival recap
 - [x] Video uploads (proxy, frames, best segment)
 - [ ] PWA installable, icons, polish
