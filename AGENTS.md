@@ -111,7 +111,7 @@ backend/
   tests/
 frontend/
   src/
-    pages/ (Join Gallery Upload Viewer FindMe Story Me OrganizerAuth Admin)  components/  api/ (client.ts + types.ts)  hooks/
+    pages/ (Join Gallery Upload Viewer FindMe Story Me Landing OrganizerAuth Admin)  components/  api/ (client.ts + types.ts)  hooks/
   vite.config.ts          (vite-plugin-pwa)
 ```
 
@@ -277,7 +277,8 @@ Design rules:
    - Buttons: **Story / Hype edit / Collage** → a sheet: photo filters (with live counts) and the music (Auto or a festival track with a ▶ 10 s preview) → **Preview photos** (✕ to remove, long-press + drag to reorder; each edit re-fits the beat and updates the length) → Create.
    - Live progress (poll every 2s) → player → share via the Web Share API (file) or download.
 7. **Me**: "Photos of me" / "Favorites" / "My uploads" tabs, quick **Wrapped** button, **Allow face search** toggle, leave the festival on this device.
-8. **Admin** `/admin` (organizer login at `/organizer/login`, signup at `/organizer/signup`): shows only your festivals; create a festival (requires uploading a festival logo photo; custom codes must be 6-char `[A-Z0-9]{6}` or left blank to auto-generate), replace festival logo, show its QR, upload tracks, upload video stickers / a border frame, manage **Schedule & events (Wrapped)** (plus 1-tap sample schedule), trigger and view the recap, see stats.
+8. **Organizer landing** `/landing` (public, responsive for phone and desktop; linked from the code-entry screen as "Organizing a festival?"): hero with **List your festival** (→ signup) and log in, how it works, and what the festival gets (crowd uploads, branding, shareable videos, Find me, private uploads). Visuals are CSS mock-ups; it only advertises features that work today.
+9. **Admin** `/admin` (organizer login at `/organizer/login`, signup at `/organizer/signup`): shows only your festivals; create a festival (requires uploading a festival logo photo; custom codes must be 6-char `[A-Z0-9]{6}` or left blank to auto-generate), replace festival logo, show its QR, upload tracks, upload video stickers / a border frame, manage **Schedule & events (Wrapped)** (plus 1-tap sample schedule), trigger and view the recap, see stats.
 
 ---
 
