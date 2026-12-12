@@ -1,24 +1,35 @@
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import exists, select
+from sqlalchemy.orm import Session, selectinload
 
 from app import schemas
-from app.access import face_out, get_visible_media, member_out
+from app.access import face_out, favorited_ids, get_visible_media, media_out, member_out, visible_media
 from app.auth import current_member
 from app.db import get_db
-from app.models import Appearance, Face, Member
+from app.models import Appearance, Face, Media, Member
 
 router = APIRouter(tags=["tags"])
 
 
 @router.get("/members", response_model=list[schemas.MemberOut])
 def search_members(q: str = "", member: Member = Depends(current_member), db: Session = Depends(get_db)):
-    stmt = select(Member).where(Member.festival_id == member.festival_id)
-    if q.strip():
-        stmt = stmt.where(Member.nickname.ilike(f"%{q.strip()}%"))
-    return [member_out(m) for m in db.scalars(stmt.order_by(Member.nickname).limit(20))]
+    """Prefix autocomplete for tagging: never dumps all festival members when q is empty."""
+    term = q.strip()
+    if not term:
+        return []
+    escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    stmt = (
+        select(Member)
+        .where(
+            Member.festival_id == member.festival_id,
+            Member.nickname.ilike(f"{escaped}%", escape="\\"),
+        )
+        .order_by(Member.nickname)
+        .limit(15)
+    )
+    return [member_out(m) for m in db.scalars(stmt)]
 
 
 def _visible_face(db: Session, face_id: uuid.UUID, member: Member) -> Face:
@@ -60,6 +71,24 @@ def untag_face(face_id: uuid.UUID, member: Member = Depends(current_member), db:
         db.commit()
         db.refresh(f)
     return face_out(f)
+
+
+@router.get("/me/tagged", response_model=list[schemas.MediaOut])
+def my_tagged_photos(member: Member = Depends(current_member), db: Session = Depends(get_db)):
+    """All visible ready media where someone explicitly tagged the current member on a face."""
+    has_my_tag = exists(
+        select(Face.id).where(Face.media_id == Media.id, Face.tagged_member_id == member.id)
+    )
+    rows = list(
+        db.scalars(
+            select(Media)
+            .options(selectinload(Media.uploader))
+            .where(visible_media(member), Media.status == "ready", has_my_tag)
+            .order_by(Media.taken_at.desc().nulls_last(), Media.created_at.desc())
+        )
+    )
+    favs = favorited_ids(db, member, [m.id for m in rows])
+    return [media_out(m, member, is_favorited=m.id in favs) for m in rows]
 
 
 def _drop_tag_appearance(db: Session, member_id: uuid.UUID, media_id: uuid.UUID) -> None:

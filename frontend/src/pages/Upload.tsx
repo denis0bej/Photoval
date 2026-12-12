@@ -1,20 +1,33 @@
 import imageCompression from "browser-image-compression";
 import exifr from "exifr";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
-import { IconBack, IconLock, IconPlay, IconX } from "../components/Icons";
+import { CameraModal, type CapturedMedia } from "../components/CameraModal";
+import { IconCamera, IconLock, IconPhotos, IconPlay, IconX } from "../components/Icons";
 import { Button, ErrorNote } from "../components/Ui";
 
 const MAX_VIDEO_S = 15;
 const BATCH = 4;
+
+// Standard `image/*,video/*` triggers the native Photo Library on iOS and Android's Photo Picker where supported.
+const GALLERY_ACCEPT = "image/*,video/*";
 
 interface Picked {
   id: string;
   file: File;
   preview: string;
   kind: "photo" | "video";
+  duration?: number;
   error?: string;
+}
+
+function makeId(): string {
+  // crypto.randomUUID() is undefined in non-secure contexts (e.g. phone testing over LAN http://<ip>:8080);
+  // calling it unguarded silently aborted onPick before any files appeared in the preview grid.
+  return typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
 function videoDuration(file: File): Promise<number> {
@@ -59,7 +72,9 @@ async function shrink(file: File): Promise<File> {
 
 export default function Upload() {
   const nav = useNavigate();
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [picked, setPicked] = useState<Picked[]>([]);
+  const [cameraOpen, setCameraOpen] = useState(false);
   const [isPrivate, setPrivate] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -70,23 +85,33 @@ export default function Upload() {
     const next: Picked[] = [];
     for (const file of files) {
       const kind = file.type.startsWith("video/") || /\.(mov|mp4|webm|m4v)$/i.test(file.name) ? "video" : "photo";
-      // crypto.randomUUID() is undefined in non-secure contexts (e.g. phone testing over LAN http://<ip>:8080);
-      // calling it unguarded silently aborted onPick before any files appeared in the preview grid.
-      const id =
-        typeof crypto.randomUUID === "function"
-          ? crypto.randomUUID()
-          : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      const p: Picked = { id, file, preview: URL.createObjectURL(file), kind };
+      const p: Picked = { id: makeId(), file, preview: URL.createObjectURL(file), kind };
       if (kind === "video") {
         const d = await videoDuration(file);
-        if (d > MAX_VIDEO_S + 0.5) p.error = `${Math.round(d)}s — max ${MAX_VIDEO_S}s`;
+        if (Number.isFinite(d) && d > 0) p.duration = d;
+        // Guard against Infinity from Chrome MediaRecorder WebM blobs lacking duration metadata.
+        if (Number.isFinite(d) && d > MAX_VIDEO_S + 0.5) p.error = `${Math.round(d)}s — max ${MAX_VIDEO_S}s`;
       }
       next.push(p);
     }
     setPicked((prev) => [...prev, ...next]);
   }
 
+  function onCameraCapture(item: CapturedMedia) {
+    setPicked((prev) => [
+      ...prev,
+      {
+        id: makeId(),
+        file: item.file,
+        preview: item.preview,
+        kind: item.kind,
+        duration: item.duration,
+      },
+    ]);
+  }
+
   const valid = picked.filter((p) => !p.error);
+  const lastPicked = picked.length > 0 ? picked[picked.length - 1] : null;
 
   async function upload() {
     setError(null);
@@ -112,23 +137,116 @@ export default function Upload() {
   }
 
   return (
-    <div className="mx-auto min-h-dvh max-w-lg pb-40">
-      <header className="pt-safe sticky top-0 z-30 flex items-center gap-2 bg-ink/90 px-2 pb-3 backdrop-blur-lg">
-        <button onClick={() => nav(-1)} className="flex size-11 items-center justify-center" aria-label="Back">
-          <IconBack />
-        </button>
-        <h1 className="text-xl font-bold">Add photos & clips</h1>
+    <div className={`mx-auto flex min-h-[calc(100dvh-7.5rem)] max-w-lg flex-col ${picked.length > 0 ? "pb-20" : ""}`}>
+      <header className="pt-safe px-4 pb-2">
+        <div className="text-xs uppercase tracking-wider text-muted">Upload</div>
+        <h1 className="text-2xl font-black">Add photos &amp; clips</h1>
       </header>
 
-      <div className="px-4">
-        <label className="flex min-h-40 cursor-pointer flex-col items-center justify-center gap-2 rounded-3xl border-2 border-dashed border-line bg-ink-2 text-center active:bg-ink-3">
-          <span className="text-lg font-semibold">Choose from your camera roll</span>
-          <span className="text-sm text-muted">Photos and clips up to {MAX_VIDEO_S}s · before, during or after</span>
-          <input type="file" accept="image/*,video/*" multiple className="hidden" onChange={onPick} />
-        </label>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept={GALLERY_ACCEPT}
+        multiple
+        className="sr-only"
+        onChange={onPick}
+      />
+
+      <div
+        className={`flex flex-1 flex-col items-center px-6 ${
+          picked.length === 0 ? "justify-center py-4" : "pt-3"
+        }`}
+      >
+        {picked.length === 0 ? (
+          <div className="flex w-full flex-col items-center gap-5">
+            {/* Two stacked square cards with generous side margins and spacing */}
+            <button
+              type="button"
+              onClick={() => setCameraOpen(true)}
+              className="bg-festival relative flex aspect-square w-44 flex-col items-center justify-center gap-3 rounded-3xl p-4 text-center shadow-lg shadow-purple-900/30 transition active:scale-[0.97]"
+            >
+              <span className="absolute right-3 top-3 rounded-full bg-black/25 px-2.5 py-0.5 text-[10px] font-semibold backdrop-blur-sm">
+                Live
+              </span>
+              <span className="flex size-14 items-center justify-center rounded-2xl bg-black/25 backdrop-blur-sm">
+                <IconCamera width={28} height={28} />
+              </span>
+              <div>
+                <div className="text-base font-bold leading-tight">Open camera</div>
+                <div className="mt-1 text-xs text-white/85">Photo or {MAX_VIDEO_S}s clip</div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="flex aspect-square w-44 flex-col items-center justify-center gap-3 rounded-3xl border border-line bg-ink-2 p-4 text-center transition active:scale-[0.97] active:bg-ink-3"
+            >
+              <span className="flex size-14 items-center justify-center rounded-2xl bg-ink-3 text-accent">
+                <IconPhotos width={28} height={28} />
+              </span>
+              <div>
+                <div className="text-base font-bold leading-tight">Photo library</div>
+                <div className="mt-1 text-xs text-muted">From gallery</div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPrivate(!isPrivate)}
+              className="flex w-full max-w-[260px] items-center gap-3 rounded-2xl border border-line bg-ink-2 px-4 py-3 text-left"
+            >
+              <IconLock className={`shrink-0 ${isPrivate ? "text-accent" : "text-muted"}`} />
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold">Keep private</div>
+                <div className="text-[11px] leading-snug text-muted">Hidden from gallery</div>
+              </div>
+              <span className={`h-6 w-11 shrink-0 rounded-full p-0.5 transition ${isPrivate ? "bg-festival" : "bg-line"}`}>
+                <span className={`block size-5 rounded-full bg-white transition ${isPrivate ? "translate-x-5" : ""}`} />
+              </span>
+            </button>
+          </div>
+        ) : (
+          <div className="flex w-full flex-col gap-3">
+            {/* Compact top controls once items are selected so previews stay immediately in view */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setCameraOpen(true)}
+                className="bg-festival flex h-12 items-center justify-center gap-2 rounded-2xl text-sm font-bold active:scale-[0.98]"
+              >
+                <IconCamera width={18} height={18} />
+                Camera
+              </button>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex h-12 items-center justify-center gap-2 rounded-2xl border border-line bg-ink-2 text-sm font-semibold active:scale-[0.98]"
+              >
+                <IconPhotos width={18} height={18} className="text-accent" />
+                Add more
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setPrivate(!isPrivate)}
+              className="flex w-full items-center gap-3 rounded-2xl border border-line bg-ink-2 px-4 py-3 text-left"
+            >
+              <IconLock className={`shrink-0 ${isPrivate ? "text-accent" : "text-muted"}`} />
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold">Keep private</div>
+                <div className="text-[11px] leading-snug text-muted">Hidden from gallery</div>
+              </div>
+              <span className={`h-6 w-11 shrink-0 rounded-full p-0.5 transition ${isPrivate ? "bg-festival" : "bg-line"}`}>
+                <span className={`block size-5 rounded-full bg-white transition ${isPrivate ? "translate-x-5" : ""}`} />
+              </span>
+            </button>
+          </div>
+        )}
 
         {picked.length > 0 && (
-          <div className="mt-4 grid grid-cols-3 gap-2">
+          <div className="mt-5 grid w-full grid-cols-3 gap-2">
             {picked.map((p) => (
               <div key={p.id} className="relative aspect-square overflow-hidden rounded-xl bg-ink-3">
                 {p.kind === "video" ? (
@@ -137,8 +255,9 @@ export default function Upload() {
                   <img src={p.preview} alt="" className="size-full object-cover" />
                 )}
                 {p.kind === "video" && (
-                  <span className="absolute left-1.5 top-1.5 rounded-full bg-black/60 p-1">
-                    <IconPlay width={10} height={10} />
+                  <span className="absolute left-1.5 top-1.5 flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-[10px] font-semibold">
+                    <IconPlay width={9} height={9} />
+                    {p.duration ? `${Math.max(1, Math.round(p.duration))}s` : ""}
                   </span>
                 )}
                 {p.error && (
@@ -158,36 +277,34 @@ export default function Upload() {
           </div>
         )}
 
-        <button
-          onClick={() => setPrivate(!isPrivate)}
-          className="mt-4 flex w-full items-center gap-3 rounded-2xl border border-line bg-ink-2 p-4 text-left"
-        >
-          <IconLock className={isPrivate ? "text-accent" : "text-muted"} />
-          <div className="flex-1">
-            <div className="font-semibold">Keep private</div>
-            <div className="text-xs text-muted">Only in your own story — hidden from the gallery and face search</div>
-          </div>
-          <span className={`h-7 w-12 rounded-full p-1 transition ${isPrivate ? "bg-festival" : "bg-line"}`}>
-            <span className={`block size-5 rounded-full bg-white transition ${isPrivate ? "translate-x-5" : ""}`} />
-          </span>
-        </button>
-        <div className="mt-4">
+        <div className="mt-3 w-full max-w-[310px]">
           <ErrorNote error={error} />
         </div>
       </div>
 
-      <div className="pb-safe fixed inset-x-0 bottom-0 border-t border-line bg-ink/95 px-4 pt-3 backdrop-blur-lg">
-        <div className="mx-auto max-w-lg">
-          {progress !== null && (
-            <div className="mb-3 h-2 overflow-hidden rounded-full bg-ink-3">
-              <div className="bg-festival h-full transition-all" style={{ width: `${Math.round(progress * 100)}%` }} />
-            </div>
-          )}
-          <Button className="w-full" onClick={upload} disabled={!valid.length} loading={progress !== null && progress < 1}>
-            Upload {valid.length || ""} {valid.length === 1 ? "item" : "items"}
-          </Button>
+      {/* Floating upload action sits cleanly above the 5-button BottomNav once items are ready */}
+      {picked.length > 0 && (
+        <div className="fixed inset-x-0 bottom-24 z-30 px-4">
+          <div className="mx-auto max-w-lg rounded-2xl border border-line bg-ink/90 p-2.5 shadow-2xl backdrop-blur-lg">
+            {progress !== null && (
+              <div className="mb-2.5 h-2 overflow-hidden rounded-full bg-ink-3">
+                <div className="bg-festival h-full transition-all" style={{ width: `${Math.round(progress * 100)}%` }} />
+              </div>
+            )}
+            <Button className="w-full" onClick={upload} disabled={!valid.length} loading={progress !== null && progress < 1}>
+              Upload {valid.length || ""} {valid.length === 1 ? "item" : "items"}
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
+
+      <CameraModal
+        open={cameraOpen}
+        onClose={() => setCameraOpen(false)}
+        onCapture={onCameraCapture}
+        capturedCount={picked.length}
+        lastPreview={lastPicked ? { url: lastPicked.preview, kind: lastPicked.kind } : null}
+      />
     </div>
   );
 }

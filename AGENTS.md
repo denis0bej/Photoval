@@ -121,6 +121,7 @@ frontend/
 | `media` | id, festival_id, uploader_id, kind (`photo`\|`video`), key, content_type, thumb_key, large_key, proxy_key, client_taken_at, w, h, duration, taken_at, taken_at_source (`exif`\|`upload`), phase (`pre`\|`during`\|`post`), is_private, status (`pending`\|`processing`\|`ready`\|`failed`), scores jsonb, score float, clip_emb vector(768), best_segment jsonb (videos) |
 | `faces` | id, media_id, frame_ts (videos), bbox jsonb, det_score, emb vector(512), search_blocked bool, tagged_member_id (nullable) **plus an HNSW index on `emb` with cosine ops** |
 | `appearances` | member_id, media_id, source (`search`\|`tag`). This stores "photos of me" as **plain links, not biometrics** |
+| `favorites` | member_id, media_id, created_at. Saved/favorited festival photos & clips per member (including others' public uploads) |
 | `tracks` | id, festival_id, title, key, bpm, beats jsonb, downbeats jsonb, beat_strengths jsonb (0..1 per beat) |
 | `renders` | id, festival_id, member_id (nullable for recap), kind (`story`\|`hype`\|`recap`\|`collage`), status, progress, output_key, params jsonb, error |
 
@@ -200,6 +201,7 @@ Auth: member token in `Authorization: Bearer <token>`. Admin endpoints need the 
 | `GET /media/{id}` | Detail, including faces (bbox) + tags |
 | `PATCH /media/{id}` | Toggle private (owner only) |
 | `DELETE /media/{id}` | Delete (owner only) |
+| `POST /media/{id}/favorite` · `DELETE /media/{id}/favorite` · `GET /me/favorites` | Save / unsave favorite festival photos & clips (any visible item) / list saved favorites |
 | `GET /media/{id}/{thumb\|large\|video\|original}` | Stream a file (Range support) after a visibility check |
 | `GET /me` | Validate the token and re-sync the auth cookie |
 | `POST /search/face` (1–5 selfies + `consent=true`, optional `return_profile=true`) | Ranked matches across all pose frames (max similarity per photo). Excludes others' private items and `search_blocked` faces. **Never persisted server-side**; when `return_profile=true`, returns the vectors to the phone for on-device `localStorage` |
@@ -207,8 +209,8 @@ Auth: member token in `Authorization: Bearer <token>`. Admin endpoints need the 
 | `POST /search/face/vectors` (`{vectors, consent: true}`) | One-tap refresh using on-device face vectors (1–5 × 512-d). Never persisted or logged server-side |
 | `POST /search/face/hide-me` (selfie) | Sets `search_blocked` on matching faces |
 | `POST /appearances` `{media_ids}` · `GET /me/photos` | "Add to my photos" / list them |
-| `GET /members?q=` | Nickname search (for tagging) |
-| `POST /faces/{id}/tag` `{member_id}` · `DELETE /faces/{id}/tag` | Tag / untag. A tag also creates an `appearances` row |
+| `GET /members?q=` | Prefix nickname autocomplete (returns `[]` when `q` is empty; never dumps all members) |
+| `POST /faces/{id}/tag` `{member_id}` · `DELETE /faces/{id}/tag` · `GET /me/tagged` | Tag / untag (also creates an `appearances` row) / list photos where others tagged you |
 | `POST /renders` `{kind}` · `GET /renders/{id}` · `GET /renders/{id}/file` · `GET /me/renders` | Generate a story / hype / collage, then poll status. `/me/renders` also includes finished festival recaps |
 | `DELETE /appearances/{media_id}` | Remove from "photos of me" |
 | `POST /admin/festivals` | Create a festival |
@@ -235,7 +237,7 @@ Design rules:
    - Masonry grid with phase tabs **Before / During / After** and infinite scroll.
    - Video tiles autoplay muted.
 3. **Upload** (floating + button):
-   - Native multi-select from the camera roll (uses a fallback when `crypto.randomUUID()` is unavailable so LAN HTTP phone testing works too).
+   - Two clean entrypoints: **in-app fullscreen live camera (`CameraModal.tsx`, `getUserMedia` + `MediaRecorder`)** with Photo/Video mode pill, front/back flip, 15s circular recording progress ring, and multi-shot capture queue (avoids the OS Camera/Camcorder/Files chooser) + **Photo library** multi-select (uses a fallback when `crypto.randomUUID()` is unavailable so LAN HTTP phone testing works too).
    - Client-side resize to 2048px (`browser-image-compression`) to save festival 4G. Keep EXIF, or read `taken_at` client-side and send it along.
    - Reject videos over 15s client-side.
    - Per-file progress and a private toggle.
@@ -251,7 +253,7 @@ Design rules:
 6. **My Story**:
    - Buttons: **Story / Hype edit / Collage**.
    - Live progress (poll every 2s) → player → share via the Web Share API (file) or download.
-7. **Me**: "Photos of me" / "My uploads" tabs, leave the festival on this device.
+7. **Me**: "Photos of me" / "Tagged in" / "Favorites" / "My uploads" tabs, leave the festival on this device.
 8. **Admin** `/admin`: create a festival, show its QR, upload tracks, trigger and view the recap, see stats.
 
 ---

@@ -8,11 +8,11 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app import schemas, storage
-from app.access import get_own_media, get_visible_media, media_detail, media_out, visible_media
+from app.access import favorited_ids, get_own_media, get_visible_media, media_detail, media_out, visible_media
 from app.auth import current_member
 from app.config import get_settings
 from app.db import get_db
-from app.models import Media, Member
+from app.models import Favorite, Media, Member
 from app.queue import enqueue_ingest
 from app.streaming import stream_object
 
@@ -107,7 +107,12 @@ def list_media(
     )
     rows = list(db.scalars(q))
     next_cursor = str(offset + PAGE_SIZE) if len(rows) > PAGE_SIZE else None
-    return schemas.MediaPage(items=[media_out(m, member) for m in rows[:PAGE_SIZE]], next_cursor=next_cursor)
+    page_rows = rows[:PAGE_SIZE]
+    favs = favorited_ids(db, member, [m.id for m in page_rows])
+    return schemas.MediaPage(
+        items=[media_out(m, member, is_favorited=m.id in favs) for m in page_rows],
+        next_cursor=next_cursor,
+    )
 
 
 @router.get("/media/{media_id}", response_model=schemas.MediaDetail)
@@ -116,7 +121,40 @@ def get_media(media_id: uuid.UUID, member: Member = Depends(current_member), db:
     db.refresh(m, ["faces"])
     for f in m.faces:
         _ = f.tagged_member
-    return media_detail(m, member)
+    fav = db.get(Favorite, (member.id, m.id)) is not None
+    return media_detail(m, member, is_favorited=fav)
+
+
+@router.post("/media/{media_id}/favorite", status_code=204)
+def favorite_media(
+    media_id: uuid.UUID, member: Member = Depends(current_member), db: Session = Depends(get_db)
+):
+    m = get_visible_media(db, media_id, member)
+    if not db.get(Favorite, (member.id, m.id)):
+        db.add(Favorite(member_id=member.id, media_id=m.id))
+        db.commit()
+
+
+@router.delete("/media/{media_id}/favorite", status_code=204)
+def unfavorite_media(
+    media_id: uuid.UUID, member: Member = Depends(current_member), db: Session = Depends(get_db)
+):
+    fav = db.get(Favorite, (member.id, media_id))
+    if fav:
+        db.delete(fav)
+        db.commit()
+
+
+@router.get("/me/favorites", response_model=list[schemas.MediaOut])
+def my_favorites(member: Member = Depends(current_member), db: Session = Depends(get_db)):
+    rows = db.scalars(
+        select(Media)
+        .options(selectinload(Media.uploader))
+        .join(Favorite, Favorite.media_id == Media.id)
+        .where(Favorite.member_id == member.id, visible_media(member), Media.status == "ready")
+        .order_by(Favorite.created_at.desc())
+    )
+    return [media_out(m, member, is_favorited=True) for m in rows]
 
 
 @router.patch("/media/{media_id}", response_model=schemas.MediaOut)

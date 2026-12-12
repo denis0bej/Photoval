@@ -38,6 +38,7 @@ export interface MediaOut {
   phase: Phase | null;
   is_private: boolean;
   is_mine: boolean;
+  is_favorited: boolean;
   uploader: Member;
   taken_at: string | null;
   w: number | null;

@@ -40,10 +40,10 @@ export default function App() {
         <Route element={<WithNav />}>
           <Route path="/" element={<Gallery />} />
           <Route path="/find" element={<FindMe />} />
+          <Route path="/upload" element={<Upload />} />
           <Route path="/story" element={<Story />} />
           <Route path="/me" element={<Me />} />
         </Route>
-        <Route path="/upload" element={<Upload />} />
         <Route path="/m/:id" element={<Viewer />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
