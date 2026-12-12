@@ -17,6 +17,7 @@ dist/
 
 # data / models / media
 seed_photos/
+seed_music/
 data/
 models/
 *.onnx
