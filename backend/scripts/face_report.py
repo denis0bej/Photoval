@@ -1,6 +1,6 @@
 """Face recognition report for a festival: who matches whom, and whether FACE_MATCH_THRESHOLD sits in the gap.
 
-    python scripts/face_report.py --festival DEMO [--people 5] [--out ../data/face_report]
+    python scripts/face_report.py --festival DEMO26 [--people 5] [--out ../data/face_report]
 
 Prints, per distinct person (largest faces first): matches above the threshold and the best non-match,
 plus a histogram of every face's best cross-photo similarity. Writes identities.jpg (query face →

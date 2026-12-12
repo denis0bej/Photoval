@@ -137,26 +137,37 @@ function CreationTile({ r, onOpen }: { r: RenderOut; onOpen: () => void }) {
 }
 
 function PreviewModal({ r, onClose }: { r: RenderOut | null; onClose: () => void }) {
+  useEffect(() => {
+    if (!r) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [r, onClose]);
+
   if (!r || !r.url) return null;
   const isImage = r.kind === "collage";
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-black">
-      <header className="pt-safe flex items-center justify-between px-4 pb-3">
-        <div className="min-w-0 pr-2">
-          <div className="text-base font-bold">{LABEL[r.kind]}</div>
-          <div className="truncate text-xs text-white/60">
-            {new Date(r.created_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
-            {r.track_title ? ` · ♪ ${r.track_title}` : ""}
+      <header className="pt-safe px-4 pb-3">
+        <div className="mx-auto flex w-full max-w-lg items-center justify-between">
+          <div className="min-w-0 pr-2">
+            <div className="text-base font-bold">{LABEL[r.kind]}</div>
+            <div className="truncate text-xs text-white/60">
+              {new Date(r.created_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
+              {r.track_title ? ` · ♪ ${r.track_title}` : ""}
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex size-11 shrink-0 items-center justify-center rounded-full bg-white/10"
+            aria-label="Close preview"
+          >
+            <IconX />
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="flex size-11 shrink-0 items-center justify-center rounded-full bg-white/10"
-          aria-label="Close preview"
-        >
-          <IconX />
-        </button>
       </header>
       <div className="flex flex-1 items-center justify-center overflow-hidden px-3">
         {isImage ? (
@@ -171,21 +182,23 @@ function PreviewModal({ r, onClose }: { r: RenderOut | null; onClose: () => void
           />
         )}
       </div>
-      <footer className="pb-safe flex gap-2 px-4 pt-3">
-        <a
-          href={r.url}
-          download={`photoval-${r.kind}.${isImage ? "png" : "mp4"}`}
-          className="flex h-12 flex-1 items-center justify-center gap-2 rounded-2xl border border-line bg-ink-3 text-sm font-semibold"
-        >
-          <IconDownload width={18} height={18} /> Download
-        </a>
-        <button
-          type="button"
-          onClick={() => void shareRender(r)}
-          className="bg-festival flex h-12 flex-1 items-center justify-center gap-2 rounded-2xl text-sm font-bold"
-        >
-          <IconShare width={18} height={18} /> Share
-        </button>
+      <footer className="pb-safe px-4 pt-3">
+        <div className="mx-auto flex w-full max-w-lg gap-2">
+          <a
+            href={r.url}
+            download={`photoval-${r.kind}.${isImage ? "png" : "mp4"}`}
+            className="flex h-12 flex-1 items-center justify-center gap-2 rounded-2xl border border-line bg-ink-3 text-sm font-semibold"
+          >
+            <IconDownload width={18} height={18} /> Download
+          </a>
+          <button
+            type="button"
+            onClick={() => void shareRender(r)}
+            className="bg-festival flex h-12 flex-1 items-center justify-center gap-2 rounded-2xl text-sm font-bold"
+          >
+            <IconShare width={18} height={18} /> Share
+          </button>
+        </div>
       </footer>
     </div>
   );

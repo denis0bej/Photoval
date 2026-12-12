@@ -244,6 +244,34 @@ export const api = {
     request<void>("/appearances", { method: "POST", body: JSON.stringify({ media_ids }) }),
   removeAppearance: (mediaId: string) => request<void>(`/appearances/${mediaId}`, { method: "DELETE" }),
   myPhotos: () => request<MediaOut[]>("/me/photos"),
+  downloadMyPhotos: async (): Promise<void> => {
+    const headers = new Headers();
+    const s = loadSession();
+    if (s?.token) headers.set("Authorization", `Bearer ${s.token}`);
+    const res = await fetch("/api/me/photos/download", { headers, credentials: "same-origin" });
+    if (!res.ok) {
+      let msg = res.statusText;
+      try {
+        const body = await res.json();
+        msg = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+      } catch {
+        /* not json */
+      }
+      throw new ApiError(res.status, msg);
+    }
+    const cd = res.headers.get("content-disposition") ?? "";
+    const match = cd.match(/filename="([^"]+)"/i);
+    const filename = match?.[1] ?? "photoval-photos-of-me.zip";
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
 
   members: (q: string) => request<Member[]>(`/members?q=${encodeURIComponent(q)}`),
   tag: (faceId: string, memberId: string) =>

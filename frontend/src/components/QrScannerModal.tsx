@@ -199,16 +199,18 @@ export function QrScannerModal({
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-black text-white">
-      <header className="pt-safe absolute inset-x-0 top-0 z-20 flex items-center justify-between px-4 pb-3">
-        <div className="text-base font-bold">Scan festival QR</div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="flex size-11 items-center justify-center rounded-full bg-black/50 backdrop-blur-md"
-          aria-label="Close scanner"
-        >
-          <IconX />
-        </button>
+      <header className="pt-safe absolute inset-x-0 top-0 z-20 px-4 pb-3">
+        <div className="mx-auto flex w-full max-w-lg items-center justify-between">
+          <div className="text-base font-bold">Scan festival QR</div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex size-11 items-center justify-center rounded-full bg-black/50 backdrop-blur-md"
+            aria-label="Close scanner"
+          >
+            <IconX />
+          </button>
+        </div>
       </header>
 
       {error ? (

@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useNavigate } from "react-router-dom";
 import { LayoutGroup, motion } from "motion/react";
 import { api } from "../api/client";
 import type { MediaOut, Phase } from "../api/types";
-import { MediaGrid } from "../components/MediaGrid";
+import { IconHeart, IconLock, IconPlay } from "../components/Icons";
+import Masonry, { type MasonryItem } from "../components/Masonry";
 import WarpText from "../components/WarpText";
 import { Empty, ErrorNote, Spinner } from "../components/Ui";
 import { usePoll } from "../hooks/usePoll";
@@ -16,13 +18,35 @@ const TABS: { key: Phase | "all"; label: string }[] = [
   { key: "post", label: "After" },
 ];
 
+interface GalleryMasonryItem extends MasonryItem {
+  id: string;
+  media: MediaOut;
+}
+
+function useIsDesktop(): boolean {
+  const [desktop, setDesktop] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(min-width: 640px)").matches : false,
+  );
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 640px)");
+    const onChange = (e: MediaQueryListEvent) => setDesktop(e.matches);
+    setDesktop(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  return desktop;
+}
+
 export default function Gallery() {
+  const nav = useNavigate();
   const { session } = useSession();
+  const isDesktop = useIsDesktop();
   const [tab, setTab] = useState<Phase | "all">("all");
   const [items, setItems] = useState<MediaOut[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const favBusyRef = useRef<Set<string>>(new Set());
   const sentinel = useRef<HTMLDivElement>(null);
 
   const load = useCallback(
@@ -60,67 +84,166 @@ export default function Gallery() {
     return () => io.disconnect();
   }, [cursor, loading, load]);
 
+  const toggleFavorite = useCallback(async (e: MouseEvent<HTMLButtonElement>, m: MediaOut) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (favBusyRef.current.has(m.id)) return;
+    const next = !m.is_favorited;
+    favBusyRef.current.add(m.id);
+    setItems((prev) => prev.map((item) => (item.id === m.id ? { ...item, is_favorited: next } : item)));
+    navigator.vibrate?.(20);
+    try {
+      if (next) await api.favorite(m.id);
+      else await api.unfavorite(m.id);
+    } catch {
+      setItems((prev) => prev.map((item) => (item.id === m.id ? { ...item, is_favorited: !next } : item)));
+    } finally {
+      favBusyRef.current.delete(m.id);
+    }
+  }, []);
+
+  const masonryItems = useMemo<GalleryMasonryItem[]>(
+    () =>
+      items.map((m) => ({
+        id: m.id,
+        img: m.thumb_url ?? m.large_url ?? undefined,
+        width: m.w ?? undefined,
+        height: m.h ?? undefined,
+        title: m.uploader.nickname,
+        description: m.taken_at
+          ? new Date(m.taken_at).toLocaleString([], { dateStyle: "short", timeStyle: "short" })
+          : undefined,
+        media: m,
+      })),
+    [items],
+  );
+
   return (
     <div>
-      <header className="pt-safe sticky top-0 z-30 rounded-b-[32px] border-b border-white/[0.08] bg-ink/45 px-4 pb-3 shadow-[0_12px_32px_-16px_rgba(0,0,0,0.65)] backdrop-blur-xl">
-        {session?.festival.name && (
-          <WarpText
-            text={session.festival.name}
-            warpStrength={0.08}
-            warpScale={1.7}
-            speed={0.55}
-            lens="bulge"
-            pointerInfluence={0.42}
-            pointerStrength={0.38}
-            refraction={0.018}
-            chromatic={0.35}
-            idleDrift={0.2}
-            ripple
-            clickRipple
-            intro
-            fontSize={116}
-            fontWeight={800}
-            style={{ height: "72px", minHeight: "72px" }}
-            fontFamily="inherit"
-            letterSpacing="-0.06em"
-            lineHeight={0.9}
-          />
-        )}
-        <LayoutGroup id="gallery-phase-tabs">
-          <div role="tablist" aria-label="Festival phases" className="mt-3 flex w-full items-center gap-2">
-            {TABS.map((t) => {
-              const active = tab === t.key;
-              return (
-                <motion.button
-                  key={t.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  layout
-                  transition={{ type: "spring", stiffness: 420, damping: 28, mass: 0.7 }}
-                  onClick={() => setTab(t.key)}
-                  style={{ flexGrow: active ? 1.8 : 1 }}
-                  className={`relative flex basis-0 items-center justify-center rounded-full px-3 text-sm font-semibold whitespace-nowrap transition-colors ${
-                    active
-                      ? "h-11 bg-festival text-white shadow-[0_6px_22px_-6px_rgba(138,43,226,0.55),0_4px_14px_-6px_rgba(255,165,0,0.35)]"
-                      : "h-9 bg-ink-3 text-muted hover:text-white"
-                  }`}
-                >
-                  <motion.span layout="position" animate={{ scale: active ? 1.06 : 1 }} transition={{ type: "spring", stiffness: 420, damping: 26 }}>
-                    {t.label}
-                  </motion.span>
-                </motion.button>
-              );
-            })}
-          </div>
-        </LayoutGroup>
-      </header>
-      <div className="px-2 pt-1">
+      <div className="sticky top-0 z-30 mx-auto max-w-lg">
+        <header className="pt-safe rounded-b-[32px] border-b border-white/[0.08] bg-ink/45 px-4 pb-3 shadow-[0_12px_32px_-16px_rgba(0,0,0,0.65)] backdrop-blur-xl">
+          {session?.festival.name && (
+            <WarpText
+              text={session.festival.name}
+              warpStrength={0.08}
+              warpScale={1.7}
+              speed={0.55}
+              lens="bulge"
+              pointerInfluence={0.42}
+              pointerStrength={0.38}
+              refraction={0.018}
+              chromatic={0.35}
+              idleDrift={0.2}
+              ripple
+              clickRipple
+              intro
+              fontSize={116}
+              fontWeight={800}
+              style={{ height: "72px", minHeight: "72px" }}
+              fontFamily="inherit"
+              letterSpacing="-0.06em"
+              lineHeight={0.9}
+            />
+          )}
+          <LayoutGroup id="gallery-phase-tabs">
+            <div role="tablist" aria-label="Festival phases" className="mt-3 flex w-full items-center gap-2">
+              {TABS.map((t) => {
+                const active = tab === t.key;
+                return (
+                  <motion.button
+                    key={t.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    layout
+                    transition={{ type: "spring", stiffness: 420, damping: 28, mass: 0.7 }}
+                    onClick={() => setTab(t.key)}
+                    style={{ flexGrow: active ? 1.8 : 1 }}
+                    className={`relative flex basis-0 items-center justify-center rounded-full px-3 text-sm font-semibold whitespace-nowrap transition-colors ${
+                      active
+                        ? "h-11 bg-festival text-white shadow-[0_6px_22px_-6px_rgba(138,43,226,0.55),0_4px_14px_-6px_rgba(255,165,0,0.35)]"
+                        : "h-9 bg-ink-3 text-muted hover:text-white"
+                    }`}
+                  >
+                    <motion.span
+                      layout="position"
+                      animate={{ scale: active ? 1.06 : 1 }}
+                      transition={{ type: "spring", stiffness: 420, damping: 26 }}
+                    >
+                      {t.label}
+                    </motion.span>
+                  </motion.button>
+                );
+              })}
+            </div>
+          </LayoutGroup>
+        </header>
+      </div>
+
+      <div className="mx-auto max-w-5xl px-2 pt-2 sm:px-4 sm:pt-4">
         <ErrorNote error={error} />
         {items.length === 0 && !loading ? (
           <Empty title="No photos here yet">Tap the + button to add your first ones.</Empty>
         ) : (
-          <MediaGrid items={items} />
+          <Masonry
+            items={masonryItems}
+            columns={isDesktop ? "auto" : 2}
+            columnWidth={240}
+            gap={isDesktop ? 12 : 8}
+            radius={12}
+            animateFrom="bottom"
+            hoverEffect="zoom"
+            captions={isDesktop ? "hover" : "none"}
+            lightbox={false}
+            draggable={isDesktop}
+            stagger={0.05}
+            duration={0.6}
+            bounce={0.15}
+            blurToFocus
+            focusOnHover={false}
+            parallax={0}
+            revealOnScroll
+            onItemClick={(item) => nav(`/m/${item.media.id}`)}
+            onReorder={(reordered) =>
+              setGalleryOrder(reordered.filter((i) => i.media.status === "ready").map((i) => i.media.id))
+            }
+            renderPlaceholder={(item) => (
+              <div className="flex size-full min-h-32 flex-col items-center justify-center gap-2 bg-ink-3 text-xs text-muted">
+                <Spinner /> {item.media.status === "failed" ? "Failed" : "Processing…"}
+              </div>
+            )}
+            renderOverlay={(item) => {
+              const m = item.media;
+              const favorited = Boolean(m.is_favorited);
+              return (
+                <>
+                  {m.kind === "video" && (
+                    <span className="pointer-events-none absolute right-2 top-2 flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[10px]">
+                      <IconPlay width={10} height={10} /> {m.duration ? `${Math.round(m.duration)}s` : ""}
+                    </span>
+                  )}
+                  {m.is_private && (
+                    <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-black/60 p-1">
+                      <IconLock width={12} height={12} />
+                    </span>
+                  )}
+                  {m.status === "ready" && (
+                    <button
+                      type="button"
+                      data-masonry-no-drag=""
+                      onClick={(e) => void toggleFavorite(e, m)}
+                      aria-label={favorited ? "Remove from favorites" : "Save to favorites"}
+                      className={`absolute bottom-2 right-2 z-10 flex size-8 items-center justify-center rounded-full backdrop-blur-md transition active:scale-90 ${
+                        favorited ? "bg-rose-500/90 text-white shadow-md" : "bg-black/45 text-white/85"
+                      }`}
+                    >
+                      <IconHeart width={16} height={16} filled={favorited} />
+                    </button>
+                  )}
+                </>
+              );
+            }}
+          />
         )}
         <div ref={sentinel} className="flex h-16 items-center justify-center">
           {loading && <Spinner />}

@@ -316,37 +316,39 @@ export function CameraModal({
             {flash && <div className="pointer-events-none absolute inset-0 bg-white/80 transition-opacity" />}
 
             {/* Top studio bar */}
-            <div className="pt-safe absolute inset-x-0 top-0 flex items-center justify-between bg-gradient-to-b from-black/70 via-black/30 to-transparent px-4 pb-6">
-              <button
-                onClick={onClose}
-                disabled={recording}
-                className="flex size-11 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md active:scale-95 disabled:opacity-40"
-                aria-label="Close camera"
-              >
-                <IconX />
-              </button>
+            <div className="pt-safe absolute inset-x-0 top-0 bg-gradient-to-b from-black/70 via-black/30 to-transparent px-4 pb-6">
+              <div className="mx-auto flex w-full max-w-lg items-center justify-between">
+                <button
+                  onClick={onClose}
+                  disabled={recording}
+                  className="flex size-11 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md active:scale-95 disabled:opacity-40"
+                  aria-label="Close camera"
+                >
+                  <IconX />
+                </button>
 
-              {recording ? (
-                <div className="flex items-center gap-2 rounded-full bg-red-600/90 px-4 py-1.5 text-sm font-bold text-white shadow-lg backdrop-blur-md">
-                  <span className="size-2.5 animate-pulse rounded-full bg-white" />
-                  <span>
-                    {formatTimer(elapsed)} / 0:{MAX_VIDEO_S}
-                  </span>
-                </div>
-              ) : (
-                <div className="rounded-full bg-black/45 px-3.5 py-1 text-xs font-semibold text-white/90 backdrop-blur-md">
-                  {mode === "photo" ? "PHOTO" : `VIDEO · MAX ${MAX_VIDEO_S}S`}
-                </div>
-              )}
+                {recording ? (
+                  <div className="flex items-center gap-2 rounded-full bg-red-600/90 px-4 py-1.5 text-sm font-bold text-white shadow-lg backdrop-blur-md">
+                    <span className="size-2.5 animate-pulse rounded-full bg-white" />
+                    <span>
+                      {formatTimer(elapsed)} / 0:{MAX_VIDEO_S}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="rounded-full bg-black/45 px-3.5 py-1 text-xs font-semibold text-white/90 backdrop-blur-md">
+                    {mode === "photo" ? "PHOTO" : `VIDEO · MAX ${MAX_VIDEO_S}S`}
+                  </div>
+                )}
 
-              <button
-                onClick={() => setFacing((f) => (f === "environment" ? "user" : "environment"))}
-                disabled={recording}
-                className="flex size-11 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md active:scale-95 disabled:opacity-40"
-                aria-label="Flip camera"
-              >
-                <IconFlip width={20} height={20} />
-              </button>
+                <button
+                  onClick={() => setFacing((f) => (f === "environment" ? "user" : "environment"))}
+                  disabled={recording}
+                  className="flex size-11 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md active:scale-95 disabled:opacity-40"
+                  aria-label="Flip camera"
+                >
+                  <IconFlip width={20} height={20} />
+                </button>
+              </div>
             </div>
 
             {/* Bottom studio controls */}
