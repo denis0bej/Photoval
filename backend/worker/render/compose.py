@@ -146,6 +146,14 @@ def title_card(text: str, sub: str = "") -> np.ndarray:
 # ---------- motion ----------
 
 
+def photo_motion() -> float:
+    """Ken Burns strength for photos (PHOTO_MOTION; 0 = photos hold still, 0.10 = the old slow slide).
+    Photo segments and title-card freeze frames must use the same value so card hand-overs stay seamless."""
+    from app.config import get_settings
+
+    return get_settings().photo_motion
+
+
 def _ease(p: float) -> float:
     return 0.5 - 0.5 * math.cos(math.pi * min(1.0, max(0.0, p)))
 
@@ -254,7 +262,7 @@ class _TitleSource:
         if seg.bg_item is not None and seg.bg_item.id in stills:
             still, focus = stills[seg.bg_item.id]
             # exactly the frame the photo's own segment starts (or ends) with -> seamless hand-over
-            bg = ken_burns(still, seg.bg_p, seg.bg_seed, 1.0, 0.10, focus)
+            bg = ken_burns(still, seg.bg_p, seg.bg_seed, 1.0, photo_motion(), focus)
         if bg is None:
             bg = title_card("", "")  # no photo available: the dark gradient
         beats = seg.beat_times or [i * seg.duration / 4 for i in range(4)]
@@ -277,7 +285,7 @@ def _source(seg: Segment, stills: dict, videos: dict, index: int = 0):
         return _VideoSource(seg, videos[seg.item.id])
     if seg.item and seg.item.id in stills:
         still, focus = stills[seg.item.id]
-        return _StillSource(seg, still, focus, 0.10)
+        return _StillSource(seg, still, focus, photo_motion())
     return _BlackSource()  # missing asset: keep timing (audio sync)
 
 

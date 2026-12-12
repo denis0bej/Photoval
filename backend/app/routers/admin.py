@@ -31,7 +31,14 @@ def _festival(db: Session, festival_id: uuid.UUID) -> Festival:
 
 
 def track_out(t: Track) -> schemas.TrackOut:
-    return schemas.TrackOut(id=t.id, title=t.title, status=t.status, bpm=t.bpm, duration=t.duration)
+    preview = None
+    if t.beats and t.duration:
+        from worker.render.timeline import pick_audio_start
+
+        preview = round(pick_audio_start(t.beats, t.downbeats or [], t.duration, target=10, at=0.30), 2)
+    return schemas.TrackOut(
+        id=t.id, title=t.title, status=t.status, bpm=t.bpm, duration=t.duration, preview_start=preview
+    )
 
 
 def _store_logo(festival_id: uuid.UUID, logo: UploadFile) -> str:

@@ -12,7 +12,9 @@ import type {
   Member,
   Phase,
   ProbeTarget,
-  RenderKind,
+  PlanOut,
+  RenderCandidatesOut,
+  RenderIn,
   RenderOut,
   StatsOut,
   TrackOut,
@@ -223,8 +225,12 @@ export const api = {
     request<FaceOut>(`/faces/${faceId}/tag`, { method: "POST", body: JSON.stringify({ member_id: memberId }) }),
   untag: (faceId: string) => request<FaceOut>(`/faces/${faceId}/tag`, { method: "DELETE" }),
 
-  createRender: (kind: Exclude<RenderKind, "recap">) =>
-    request<RenderOut>("/renders", { method: "POST", body: JSON.stringify({ kind }) }),
+  createRender: (body: RenderIn) => request<RenderOut>("/renders", { method: "POST", body: JSON.stringify(body) }),
+  planRender: (body: RenderIn) => request<PlanOut>("/renders/plan", { method: "POST", body: JSON.stringify(body) }),
+  renderCandidates: (with_me: boolean, by_me: boolean) =>
+    request<RenderCandidatesOut>(`/renders/candidates?with_me=${with_me}&by_me=${by_me}`),
+  tracks: () => request<TrackOut[]>("/tracks"),
+  trackAudioUrl: (id: string) => `/api/tracks/${id}/audio`,
   render: (id: string) => request<RenderOut>(`/renders/${id}`),
   myRenders: () => request<RenderOut[]>("/me/renders"),
 

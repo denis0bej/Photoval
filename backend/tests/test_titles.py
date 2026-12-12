@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from worker.render import titles
-from worker.render.compose import FPS, STILL_SCALE, H, W, frames, ken_burns
+from worker.render.compose import FPS, STILL_SCALE, H, W, frames, ken_burns, photo_motion
 from worker.render.select import Candidate
 from worker.render.timeline import build_hype, build_story
 
@@ -82,6 +82,6 @@ def test_rendered_handover_frame_matches_the_photo_segment():
     out = list(frames(tl, {c1.id: (still, None)}, {}))
     i = next(k for k, s in enumerate(tl.segments) if s.item is c1)
     cut = round(tl.segments[i].t0 * FPS)
-    expected = ken_burns(still, 0.0, tl.segments[i].kb_seed, 1.0, 0.10, None)
+    expected = ken_burns(still, 0.0, tl.segments[i].kb_seed, 1.0, photo_motion(), None)
     assert np.abs(out[cut - 1].astype(int) - expected.astype(int)).mean() < 4
     assert np.abs(out[cut].astype(int) - expected.astype(int)).mean() < 4
