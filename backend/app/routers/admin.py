@@ -1,5 +1,6 @@
 import secrets
 import uuid
+from datetime import datetime
 from pathlib import PurePath
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
@@ -19,6 +20,7 @@ router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(requir
 
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O/1/I
 AUDIO_EXT = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"}
+LOGO_EXT = {".jpg", ".jpeg", ".png", ".webp", ".svg", ".gif", ".heic", ".heif"}
 
 
 def _festival(db: Session, festival_id: uuid.UUID) -> Festival:
@@ -32,17 +34,57 @@ def track_out(t: Track) -> schemas.TrackOut:
     return schemas.TrackOut(id=t.id, title=t.title, status=t.status, bpm=t.bpm, duration=t.duration)
 
 
+def _store_logo(festival_id: uuid.UUID, logo: UploadFile) -> str:
+    ext = PurePath(logo.filename or "").suffix.lower()
+    ctype = (logo.content_type or "").lower()
+    if ext not in LOGO_EXT and not ctype.startswith("image/"):
+        raise HTTPException(422, f"Unsupported logo image type {ext or ctype!r}")
+    if not ext:
+        ext = ".png" if "png" in ctype else ".webp" if "webp" in ctype else ".jpg"
+    key = f"{festival_id}/cover{ext}"
+    storage.put_file(key, logo.file, logo.content_type or "image/png")
+    return key
+
+
 @router.post("/festivals", response_model=schemas.FestivalOut)
-def create_festival(body: schemas.FestivalCreate, db: Session = Depends(get_db)):
-    if body.end_at <= body.start_at:
+def create_festival(
+    name: str = Form(..., min_length=1, max_length=120),
+    start_at: datetime = Form(...),
+    end_at: datetime = Form(...),
+    timezone: str = Form("Europe/Bucharest"),
+    code: str | None = Form(None, max_length=16),
+    logo: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    if end_at <= start_at:
         raise HTTPException(422, "end_at must be after start_at")
-    code = (body.code or "".join(secrets.choice(CODE_ALPHABET) for _ in range(6))).upper().strip()
-    if db.scalar(select(Festival.id).where(Festival.code == code)):
+    norm_code = (code or "".join(secrets.choice(CODE_ALPHABET) for _ in range(6))).upper().strip()
+    if db.scalar(select(Festival.id).where(Festival.code == norm_code)):
         raise HTTPException(409, "Code already taken")
+    fid = uuid.uuid4()
+    cover_key = _store_logo(fid, logo)
     f = Festival(
-        name=body.name, code=code, start_at=body.start_at, end_at=body.end_at, timezone=body.timezone
+        id=fid,
+        name=name.strip(),
+        code=norm_code,
+        start_at=start_at,
+        end_at=end_at,
+        timezone=timezone,
+        cover_key=cover_key,
     )
     db.add(f)
+    db.commit()
+    return festival_out(f)
+
+
+@router.post("/festivals/{festival_id}/logo", response_model=schemas.FestivalOut)
+def upload_festival_logo(
+    festival_id: uuid.UUID,
+    logo: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    f = _festival(db, festival_id)
+    f.cover_key = _store_logo(f.id, logo)
     db.commit()
     return festival_out(f)
 

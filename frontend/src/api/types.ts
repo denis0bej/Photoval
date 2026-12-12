@@ -10,6 +10,7 @@ export interface Festival {
   start_at: string;
   end_at: string;
   timezone: string;
+  logo_url: string | null;
 }
 
 export interface Member {

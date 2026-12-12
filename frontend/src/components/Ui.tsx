@@ -3,7 +3,7 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
 export function Spinner({ className = "" }: { className?: string }) {
   return (
     <span
-      className={`inline-block size-5 animate-spin rounded-full border-2 border-white/30 border-t-white ${className}`}
+      className={`inline-block size-5 animate-spin rounded-full border-2 border-current/30 border-t-current ${className}`}
       aria-label="Loading"
     />
   );
@@ -17,7 +17,7 @@ export function Button({
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "ghost" | "danger"; loading?: boolean }) {
   const styles = {
-    primary: "bg-festival text-white shadow-lg shadow-pink/20",
+    primary: "bg-festival text-white shadow-lg shadow-[#8a2be2]/25",
     ghost: "bg-ink-3 text-white border border-line",
     danger: "bg-red-500/15 text-red-300 border border-red-500/30",
   }[variant];

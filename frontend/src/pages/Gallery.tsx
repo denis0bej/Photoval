@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { LayoutGroup, motion } from "motion/react";
 import { api } from "../api/client";
 import type { MediaOut, Phase } from "../api/types";
 import { MediaGrid } from "../components/MediaGrid";
+import WarpText from "../components/WarpText";
 import { Empty, ErrorNote, Spinner } from "../components/Ui";
 import { usePoll } from "../hooks/usePoll";
 import { useSession } from "../hooks/useSession";
@@ -62,20 +64,57 @@ export default function Gallery() {
     <div>
       <header className="pt-safe sticky top-0 z-30 bg-ink/90 px-4 pb-3 backdrop-blur-lg">
         <div className="text-xs uppercase tracking-wider text-muted">Gallery</div>
-        <h1 className="truncate text-2xl font-black">{session?.festival.name}</h1>
-        <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto">
-          {TABS.map((t) => (
-            <button
-              key={t.key}
-              onClick={() => setTab(t.key)}
-              className={`h-9 shrink-0 rounded-full px-4 text-sm font-semibold ${
-                tab === t.key ? "bg-white text-ink" : "bg-ink-3 text-muted"
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+        {session?.festival.name && (
+          <WarpText
+            text={session.festival.name}
+            warpStrength={0.08}
+            warpScale={1.7}
+            speed={0.55}
+            lens="bulge"
+            pointerInfluence={0.42}
+            pointerStrength={0.38}
+            refraction={0.018}
+            chromatic={0.35}
+            idleDrift={0.2}
+            ripple
+            clickRipple
+            intro
+            fontSize={116}
+            fontWeight={800}
+            style={{ height: "72px", minHeight: "72px" }}
+            fontFamily="inherit"
+            letterSpacing="-0.06em"
+            lineHeight={0.9}
+          />
+        )}
+        <LayoutGroup id="gallery-phase-tabs">
+          <div role="tablist" aria-label="Festival phases" className="mt-3 flex w-full items-center gap-2">
+            {TABS.map((t) => {
+              const active = tab === t.key;
+              return (
+                <motion.button
+                  key={t.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  layout
+                  transition={{ type: "spring", stiffness: 420, damping: 28, mass: 0.7 }}
+                  onClick={() => setTab(t.key)}
+                  style={{ flexGrow: active ? 1.8 : 1 }}
+                  className={`relative flex basis-0 items-center justify-center rounded-full px-3 text-sm font-semibold whitespace-nowrap transition-colors ${
+                    active
+                      ? "h-11 bg-festival text-white shadow-[0_6px_22px_-6px_rgba(138,43,226,0.55),0_4px_14px_-6px_rgba(255,165,0,0.35)]"
+                      : "h-9 bg-ink-3 text-muted hover:text-white"
+                  }`}
+                >
+                  <motion.span layout="position" animate={{ scale: active ? 1.06 : 1 }} transition={{ type: "spring", stiffness: 420, damping: 26 }}>
+                    {t.label}
+                  </motion.span>
+                </motion.button>
+              );
+            })}
+          </div>
+        </LayoutGroup>
       </header>
       <div className="px-2 pt-1">
         <ErrorNote error={error} />

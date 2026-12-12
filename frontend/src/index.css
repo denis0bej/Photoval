@@ -1,39 +1,59 @@
 @import "tailwindcss";
 
 @theme {
-  --color-ink: #0e0818;
-  --color-ink-2: #170f26;
-  --color-ink-3: #231a36;
-  --color-line: #2f2547;
-  --color-muted: #a99bbf;
-  --color-pink: #ff40a0;
-  --color-violet: #7c3aed;
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* 2 non-vibrant base neutrals (Obsidian + Graphite) + vibrant #8a2be2 -> #ffa500 contrast accent */
+  --color-ink: #09090b;
+  --color-ink-2: #141417;
+  --color-ink-3: #1e1e23;
+  --color-line: #2a2a32;
+  --color-muted: #a1a1aa;
+  --color-accent: #ffa500;
+  --color-accent-from: #8a2be2;
+  --color-accent-to: #ffa500;
+  --color-accent-ink: #ffffff;
+  --font-sans: "SF Pro Display", "SF Pro Text", "SF Pro", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
 }
 
 :root {
   color-scheme: dark;
+  font-family: var(--font-sans);
 }
 
 html,
 body,
 #root {
   min-height: 100dvh;
+  font-family: var(--font-sans);
 }
 
 body {
   background: var(--color-ink);
-  color: #fff;
+  color: #fafafa;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
 }
 
+button,
+input,
+textarea,
+select {
+  font-family: inherit;
+}
+
 .bg-festival {
-  background-image: linear-gradient(135deg, var(--color-pink), var(--color-violet));
+  background-image: linear-gradient(135deg, #8a2be2, #ffa500);
+  color: var(--color-accent-ink);
+}
+
+.bg-festival:hover {
+  filter: brightness(1.06);
 }
 
 .text-festival {
-  background-image: linear-gradient(135deg, var(--color-pink), #b57bff);
+  background-image: linear-gradient(135deg, #8a2be2, #ffa500);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -49,4 +69,29 @@ body {
 
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+.photoval-pill-nav {
+  --pn-roll: calc(var(--pn-inner) + 8px);
+}
+
+.photoval-pill-nav .pill-nav__item {
+  min-width: 72px;
+}
+
+.photoval-pill-nav .pill-nav__face,
+.photoval-pill-nav .pill-nav__face-alt {
+  flex-direction: column;
+  gap: 3px;
+  padding-bottom: 4px;
+}
+
+.photoval-pill-nav .pill-nav__face svg,
+.photoval-pill-nav .pill-nav__face-alt svg {
+  width: 19px;
+  height: 19px;
+}
+
+.photoval-pill-nav .pill-nav__dot {
+  bottom: 4px;
 }
