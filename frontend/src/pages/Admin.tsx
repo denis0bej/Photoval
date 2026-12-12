@@ -449,17 +449,6 @@ function FestivalPanel({ f, onUpdated }: { f: Festival; onUpdated: (updated: Fes
         />
         <div className="text-4xl font-black tracking-[0.3em]">{f.code}</div>
         <div className="break-all text-xs text-muted">{joinUrl}</div>
-        {publicUrl && (
-          <div
-            className={`rounded-full px-3 py-1 text-[11px] font-semibold ${
-              publicUrl.is_tunnel ? "bg-emerald-500/15 text-emerald-300" : "bg-amber-500/15 text-amber-200"
-            }`}
-          >
-            {publicUrl.is_tunnel
-              ? "Public tunnel QR active — phones can scan this"
-              : "Local URL only — start with -Tunnel or set PUBLIC_URL for phones"}
-          </div>
-        )}
         <div className="mt-1 flex flex-wrap justify-center gap-2">
           <Link
             to={`/f/${f.code}`}
