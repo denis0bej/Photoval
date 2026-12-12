@@ -19,7 +19,10 @@ class Settings(BaseSettings):
 
     admin_key: str = "change-me"
 
-    device: str = "cuda"  # cuda | cpu
+    device: str = "cuda"  # cuda | cpu — torch (CLIP)
+    # onnxruntime (face models). cpu by default: onnxruntime-gpu 1.32 needs CUDA 13 DLLs while torch
+    # ships CUDA 12; faces on CPU take ~50-100 ms/photo, plenty for the demo.
+    onnx_device: str = "cpu"  # cuda | cpu
     models_dir: Path = REPO_ROOT / "models"
 
     # tunables (AGENTS.md §6)

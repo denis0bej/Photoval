@@ -29,8 +29,12 @@ class Candidate:
         return self.score + (ME_BONUS if self.has_me else 0.0)
 
 
-def mmr_select(cands: list[Candidate], n: int, dedupe: float = 0.92, lam: float = 0.75) -> list[Candidate]:
-    """Greedy Maximal Marginal Relevance with a hard near-duplicate cutoff."""
+def mmr_select(
+    cands: list[Candidate], n: int, dedupe: float = 0.92, lam: float = 0.75, fill: bool = False
+) -> list[Candidate]:
+    """Greedy Maximal Marginal Relevance with a hard near-duplicate cutoff.
+    fill=True tops up with the remaining best candidates (still MMR-ordered) when the cutoff leaves fewer
+    than n, e.g. a collage must not have empty slots just because someone shot a burst."""
     if n <= 0 or not cands:
         return []
     pool = sorted(cands, key=lambda c: -c.adjusted)
@@ -47,6 +51,15 @@ def mmr_select(cands: list[Candidate], n: int, dedupe: float = 0.92, lam: float 
         sims = embs @ embs[i]
         max_sim = np.maximum(max_sim, sims)
         alive &= sims <= dedupe  # near-duplicates of a chosen shot are gone for good
+    if fill and len(chosen) < n:
+        alive = np.ones(len(pool), dtype=bool)
+        alive[chosen] = False
+        while len(chosen) < n and alive.any():
+            mmr = np.where(alive, lam * rel - (1 - lam) * np.maximum(max_sim, 0), -np.inf)
+            i = int(np.argmax(mmr))
+            chosen.append(i)
+            alive[i] = False
+            max_sim = np.maximum(max_sim, embs @ embs[i])
     return [pool[i] for i in chosen]
 
 

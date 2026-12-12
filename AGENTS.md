@@ -41,7 +41,7 @@ Hard constraints:
 | AI photo selection | Weighted quality score (§6) + CLIP near-duplicate removal + MMR diversity |
 | Demo data | A seed script bulk-imports a folder (CC-licensed Unsplash/Pexels festival photos + our own hackathon selfies/group shots) |
 | Brand / language | **Photoval**, English UI |
-| Face models | InsightFace **buffalo_l** ONNX files (SCRFD + ArcFace) run through our own small onnxruntime wrapper (`worker/vision/faces.py`), because the `insightface` pip package needs a C++ compiler on Windows. These models are licensed for non-commercial/research use: fine for the demo, swap them before any commercial launch |
+| Face models | InsightFace **buffalo_l** ONNX files (SCRFD + ArcFace) run through our own small onnxruntime wrapper (`worker/vision/faces.py`), because the `insightface` pip package needs a C++ compiler on Windows. These models are licensed for non-commercial/research use: fine for the demo, swap them before any commercial launch. They run on **CPU** (`ONNX_DEVICE=cpu`, ~50–100 ms per photo) because onnxruntime-gpu 1.32 needs CUDA 13 DLLs while torch ships CUDA 12. CLIP and FFmpeg NVENC use the GPU |
 | Renderer | Frames are generated in Python (subpixel `warpAffine` Ken Burns, punch-zoom, flashes, fades) and piped into **one** FFmpeg NVENC process together with the music, so every cut is frame-accurate on the beat. The Story preset uses hard cuts on beats plus fades at chapter cards (no crossfades, which would break beat alignment) |
 
 ---
@@ -390,25 +390,25 @@ Tick these as features land on `main`.
 
 - [x] Plan & workflow documented (this file)
 - [ ] Infra: docker-compose (Postgres+pgvector, Redis, SeaweedFS, Caddy) + tunnel tested on a phone
-- [ ] GPU check passes (torch + onnxruntime + InsightFace + CLIP on CUDA)
-- [ ] DB models + migrations
-- [ ] Join with festival code → token
-- [ ] Upload (photos) → object storage → ingest job
-- [ ] Ingest: thumbnails, EXIF, phase
-- [ ] Faces detected + embeddings stored
-- [ ] CLIP embedding + quality score
+- [x] GPU check passes (torch + CLIP on CUDA, face models on CPU, NVENC)
+- [x] DB models + migrations
+- [x] Join with festival code → token
+- [x] Upload (photos) → object storage → ingest job
+- [x] Ingest: thumbnails, EXIF, phase
+- [ ] Faces detected + embeddings stored (pipeline runs; still needs a test with real faces)
+- [x] CLIP embedding + quality score
 - [ ] Gallery with phase tabs
 - [ ] Find me (face search with consent) + "add to my photos"
 - [ ] Hide me opt-out
-- [ ] Beat detection on track upload
-- [ ] Selection (score + dedupe + MMR)
-- [ ] Story video render
-- [ ] Hype edit render
-- [ ] Collage image
+- [x] Beat detection on track upload
+- [x] Selection (score + dedupe + MMR)
+- [x] Story video render
+- [x] Hype edit render
+- [x] Collage image
 - [ ] Tap-to-tag faces
 - [ ] Admin page (festival, QR, tracks, stats)
-- [ ] Festival recap
-- [ ] Video uploads (proxy, frames, best segment)
+- [x] Festival recap
+- [x] Video uploads (proxy, frames, best segment)
 - [ ] PWA installable, icons, polish
 - [ ] Seed data loaded (150+ items)
 - [ ] Backup videos pre-rendered, pitch deck, demo rehearsed

@@ -33,3 +33,4 @@ Thumbs.db
 
 # vite cache
 frontend/.vite/
+seed_photos*.zip
