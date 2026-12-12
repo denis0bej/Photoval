@@ -12,6 +12,8 @@ Photoval is a mobile-first installable web app (PWA) made for festival crowds. E
 
 Built in 24 hours at a hackathon using free, open-source, locally hosted tools.
 
+https://drive.google.com/file/d/1FUjUfUWoVhkdkLAB_tIT36pyzcpdnHIx/view?usp=sharing
+
 ## Features
 
 * **Instant join and multi-device accounts:** Scan a festival QR code with the built-in camera scanner or enter a 6-character code, pick a username and password, tear your ticket pass, and jump between festivals from one account.
