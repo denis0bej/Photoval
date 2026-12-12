@@ -12,6 +12,7 @@ import type {
   TrackOut,
 } from "../api/types";
 import { IconBack, IconDownload, IconPlay, IconShare, IconSparkle, IconX } from "../components/Icons";
+import LatticeLoader from "../components/LatticeLoader";
 import { SortableGrid } from "../components/SortableGrid";
 import { Button, Empty, ErrorNote, Sheet, Spinner } from "../components/Ui";
 import { usePoll } from "../hooks/usePoll";
@@ -103,26 +104,44 @@ async function shareRender(r: RenderOut) {
 }
 
 function ActiveRenderCard({ r }: { r: RenderOut }) {
+  const loaderLabel =
+    r.status === "pending"
+      ? "Queued"
+      : r.kind === "collage"
+        ? "Building collage"
+        : "Generating clip";
   return (
     <div className="rounded-2xl border border-line bg-ink-2 p-4">
-      <div className="flex items-center gap-3">
-        <Spinner className="size-6 shrink-0" />
-        <div className="min-w-0 flex-1">
-          <div className="font-semibold">
-            {LABEL[r.kind]}
-            {r.template && TEMPLATE_LABEL[r.template] ? ` · ${TEMPLATE_LABEL[r.template]}` : ""}
-          </div>
-          <div className="text-xs text-muted">
-            {r.status === "pending"
-              ? "Queued…"
-              : r.kind === "collage"
-                ? "Picking your best 9 shots…"
-                : "Picking your best shots & cutting to the beat…"}
-          </div>
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0 truncate font-semibold">
+          {LABEL[r.kind]}
+          {r.template && TEMPLATE_LABEL[r.template] ? ` · ${TEMPLATE_LABEL[r.template]}` : ""}
         </div>
-        <span className="text-xs font-bold tabular-nums text-accent">
+        <span className="shrink-0 text-xs font-bold tabular-nums text-accent">
           {Math.round(Math.max(0.04, r.progress) * 100)}%
         </span>
+      </div>
+      <div className="mt-2.5 flex items-center text-muted">
+        <LatticeLoader
+          status="working"
+          label={loaderLabel}
+          doneLabel="Done in"
+          errorLabel="Failed after"
+          pattern="orbit"
+          grid={3}
+          shape="round"
+          doneColor="#22c55e"
+          errorColor="#ef4444"
+          cellSize={6}
+          gap={2}
+          fontSize={14}
+          step={90}
+          idleOpacity={0.15}
+          glow={false}
+          glowColor=""
+          showTimer
+          color="#f5f5f5"
+        />
       </div>
       <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-ink-3">
         <div className="bg-festival h-full transition-all" style={{ width: `${Math.max(4, r.progress * 100)}%` }} />
