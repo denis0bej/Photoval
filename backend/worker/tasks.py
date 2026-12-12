@@ -12,6 +12,18 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 dramatiq.set_broker(RedisBroker(url=get_settings().redis_url))
 
 
+class _NoThrottle(dramatiq.Middleware):
+    """Runs in every worker process (Dramatiq spawns them): opt out of Windows EcoQoS."""
+
+    def after_process_boot(self, broker):
+        from worker.vision.runtime import disable_windows_power_throttling
+
+        disable_windows_power_throttling()
+
+
+dramatiq.get_broker().add_middleware(_NoThrottle())
+
+
 @dramatiq.actor(queue_name="ingest", max_retries=1, time_limit=10 * 60 * 1000)
 def ingest_media(media_id: str) -> None:
     from worker.ingest.pipeline import ingest
