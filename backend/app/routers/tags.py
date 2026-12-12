@@ -5,7 +5,15 @@ from sqlalchemy import exists, select
 from sqlalchemy.orm import Session, selectinload
 
 from app import schemas
-from app.access import face_out, favorited_ids, get_visible_media, media_out, member_out, visible_media
+from app.access import (
+    face_out,
+    favorited_ids,
+    get_visible_media,
+    like_counts,
+    media_out,
+    member_out,
+    visible_media,
+)
 from app.auth import current_member
 from app.db import get_db
 from app.models import Appearance, Face, Media, Member
@@ -88,7 +96,8 @@ def my_tagged_photos(member: Member = Depends(current_member), db: Session = Dep
         )
     )
     favs = favorited_ids(db, member, [m.id for m in rows])
-    return [media_out(m, member, is_favorited=m.id in favs) for m in rows]
+    counts = like_counts(db, [m.id for m in rows])
+    return [media_out(m, member, is_favorited=m.id in favs, like_count=counts.get(m.id, 0)) for m in rows]
 
 
 def _drop_tag_appearance(db: Session, member_id: uuid.UUID, media_id: uuid.UUID) -> None:

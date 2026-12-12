@@ -64,13 +64,25 @@ export default function Viewer() {
   async function toggleFavorite() {
     if (!m) return;
     const next = !m.is_favorited;
-    setM({ ...m, is_favorited: next });
+    setM({
+      ...m,
+      is_favorited: next,
+      like_count: Math.max(0, (m.like_count ?? 0) + (next ? 1 : -1)),
+    });
     navigator.vibrate?.(20);
     try {
       if (next) await api.favorite(m.id);
       else await api.unfavorite(m.id);
     } catch {
-      setM((prev) => (prev ? { ...prev, is_favorited: !next } : prev));
+      setM((prev) =>
+        prev
+          ? {
+              ...prev,
+              is_favorited: !next,
+              like_count: Math.max(0, (prev.like_count ?? 0) + (next ? -1 : 1)),
+            }
+          : prev,
+      );
     }
   }
 
@@ -157,14 +169,19 @@ export default function Viewer() {
             </Button>
             <button
               onClick={toggleFavorite}
-              className={`flex size-12 items-center justify-center rounded-2xl border transition active:scale-95 ${
+              className={`flex h-12 items-center justify-center rounded-2xl border transition active:scale-95 ${
+                (m.like_count ?? 0) > 0 ? "gap-1.5 px-3.5" : "w-12"
+              } ${
                 m.is_favorited
                   ? "border-rose-500/40 bg-rose-500/20 text-rose-400"
                   : "border-line bg-ink-3 text-white"
               }`}
-              aria-label={m.is_favorited ? "Remove from favorites" : "Save to favorites"}
+              aria-label={m.is_favorited ? "Unlike photo" : "Like photo"}
             >
               <IconHeart filled={m.is_favorited} />
+              {(m.like_count ?? 0) > 0 && (
+                <span className="text-sm font-bold tabular-nums">{m.like_count}</span>
+              )}
             </button>
             <a href={`/api/media/${m.id}/original`} download className="flex size-12 items-center justify-center rounded-2xl border border-line bg-ink-3" aria-label="Download">
               <IconDownload />

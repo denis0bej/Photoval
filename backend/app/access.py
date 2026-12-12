@@ -4,7 +4,7 @@ ever visible to its uploader."""
 import uuid
 
 from fastapi import HTTPException, status
-from sqlalchemy import ColumnElement, and_, or_, select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app import schemas
@@ -68,7 +68,20 @@ def favorited_ids(db: Session, member: Member, media_ids: list[uuid.UUID]) -> se
     )
 
 
-def media_out(m: Media, me: Member, *, is_favorited: bool = False) -> schemas.MediaOut:
+def like_counts(db: Session, media_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
+    if not media_ids:
+        return {}
+    rows = db.execute(
+        select(Favorite.media_id, func.count())
+        .where(Favorite.media_id.in_(media_ids))
+        .group_by(Favorite.media_id)
+    )
+    return {mid: int(cnt) for mid, cnt in rows}
+
+
+def media_out(
+    m: Media, me: Member, *, is_favorited: bool = False, like_count: int = 0
+) -> schemas.MediaOut:
     base = f"/api/media/{m.id}"
     ready = m.status == "ready"
     return schemas.MediaOut(
@@ -79,6 +92,7 @@ def media_out(m: Media, me: Member, *, is_favorited: bool = False) -> schemas.Me
         is_private=m.is_private,
         is_mine=m.uploader_id == me.id,
         is_favorited=is_favorited,
+        like_count=like_count,
         uploader=member_out(m.uploader),
         taken_at=m.taken_at,
         w=m.w,
@@ -100,9 +114,11 @@ def face_out(f: Face) -> schemas.FaceOut:
     )
 
 
-def media_detail(m: Media, me: Member, *, is_favorited: bool = False) -> schemas.MediaDetail:
+def media_detail(
+    m: Media, me: Member, *, is_favorited: bool = False, like_count: int = 0
+) -> schemas.MediaDetail:
     return schemas.MediaDetail(
-        **media_out(m, me, is_favorited=is_favorited).model_dump(),
+        **media_out(m, me, is_favorited=is_favorited, like_count=like_count).model_dump(),
         faces=[face_out(f) for f in sorted(m.faces, key=lambda f: f.bbox[0])],
     )
 

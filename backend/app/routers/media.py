@@ -8,7 +8,15 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app import schemas, storage
-from app.access import favorited_ids, get_own_media, get_visible_media, media_detail, media_out, visible_media
+from app.access import (
+    favorited_ids,
+    get_own_media,
+    get_visible_media,
+    like_counts,
+    media_detail,
+    media_out,
+    visible_media,
+)
 from app.auth import current_member
 from app.config import get_settings
 from app.db import get_db
@@ -89,8 +97,15 @@ def list_media(
     db: Session = Depends(get_db),
 ):
     offset = int(cursor) if cursor and cursor.isdigit() else 0
+    likes_sq = (
+        select(Favorite.media_id, func.count().label("like_count"))
+        .group_by(Favorite.media_id)
+        .subquery()
+    )
+    like_col = func.coalesce(likes_sq.c.like_count, 0)
     q = (
-        select(Media)
+        select(Media, like_col)
+        .outerjoin(likes_sq, likes_sq.c.media_id == Media.id)
         .options(selectinload(Media.uploader))
         .where(visible_media(member))
         # others' items show once processed; my own items show while processing too
@@ -101,16 +116,19 @@ def list_media(
     if mine:
         q = q.where(Media.uploader_id == member.id)
     q = (
-        q.order_by(func.coalesce(Media.taken_at, Media.created_at).desc(), Media.id)
+        q.order_by(like_col.desc(), func.coalesce(Media.taken_at, Media.created_at).desc(), Media.id)
         .offset(offset)
         .limit(PAGE_SIZE + 1)
     )
-    rows = list(db.scalars(q))
+    rows = list(db.execute(q).all())
     next_cursor = str(offset + PAGE_SIZE) if len(rows) > PAGE_SIZE else None
     page_rows = rows[:PAGE_SIZE]
-    favs = favorited_ids(db, member, [m.id for m in page_rows])
+    favs = favorited_ids(db, member, [m.id for m, _ in page_rows])
     return schemas.MediaPage(
-        items=[media_out(m, member, is_favorited=m.id in favs) for m in page_rows],
+        items=[
+            media_out(m, member, is_favorited=m.id in favs, like_count=int(cnt))
+            for m, cnt in page_rows
+        ],
         next_cursor=next_cursor,
     )
 
@@ -122,7 +140,8 @@ def get_media(media_id: uuid.UUID, member: Member = Depends(current_member), db:
     for f in m.faces:
         _ = f.tagged_member
     fav = db.get(Favorite, (member.id, m.id)) is not None
-    return media_detail(m, member, is_favorited=fav)
+    cnt = int(db.scalar(select(func.count()).select_from(Favorite).where(Favorite.media_id == m.id)) or 0)
+    return media_detail(m, member, is_favorited=fav, like_count=cnt)
 
 
 @router.post("/media/{media_id}/favorite", status_code=204)
@@ -147,14 +166,17 @@ def unfavorite_media(
 
 @router.get("/me/favorites", response_model=list[schemas.MediaOut])
 def my_favorites(member: Member = Depends(current_member), db: Session = Depends(get_db)):
-    rows = db.scalars(
-        select(Media)
-        .options(selectinload(Media.uploader))
-        .join(Favorite, Favorite.media_id == Media.id)
-        .where(Favorite.member_id == member.id, visible_media(member), Media.status == "ready")
-        .order_by(Favorite.created_at.desc())
+    rows = list(
+        db.scalars(
+            select(Media)
+            .options(selectinload(Media.uploader))
+            .join(Favorite, Favorite.media_id == Media.id)
+            .where(Favorite.member_id == member.id, visible_media(member), Media.status == "ready")
+            .order_by(Favorite.created_at.desc())
+        )
     )
-    return [media_out(m, member, is_favorited=True) for m in rows]
+    counts = like_counts(db, [m.id for m in rows])
+    return [media_out(m, member, is_favorited=True, like_count=counts.get(m.id, 0)) for m in rows]
 
 
 @router.patch("/media/{media_id}", response_model=schemas.MediaOut)
@@ -167,7 +189,9 @@ def patch_media(
     m = get_own_media(db, media_id, member)
     m.is_private = body.is_private
     db.commit()
-    return media_out(m, member)
+    fav = db.get(Favorite, (member.id, m.id)) is not None
+    cnt = int(db.scalar(select(func.count()).select_from(Favorite).where(Favorite.media_id == m.id)) or 0)
+    return media_out(m, member, is_favorited=fav, like_count=cnt)
 
 
 @router.delete("/media/{media_id}", status_code=204)

@@ -71,6 +71,7 @@ export interface MediaOut {
   is_private: boolean;
   is_mine: boolean;
   is_favorited: boolean;
+  like_count: number;
   uploader: Member;
   taken_at: string | null;
   w: number | null;

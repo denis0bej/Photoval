@@ -131,7 +131,7 @@ frontend/
 | `media` | id, festival_id, uploader_id, kind (`photo`\|`video`), key, content_type, thumb_key, large_key, proxy_key, client_taken_at, w, h, duration, taken_at, taken_at_source (`exif`\|`upload`), phase (`pre`\|`during`\|`post`), is_private, status (`pending`\|`processing`\|`ready`\|`failed`), scores jsonb, score float, clip_emb vector(768), best_segment jsonb (videos) |
 | `faces` | id, media_id, frame_ts (videos), bbox jsonb, det_score, emb vector(512), search_blocked bool, tagged_member_id (nullable) **plus an HNSW index on `emb` with cosine ops** |
 | `appearances` | member_id, media_id, source (`search`\|`tag`). This stores "photos of me" as **plain links, not biometrics** |
-| `favorites` | member_id, media_id, created_at. Saved/favorited festival photos & clips per member (including others' public uploads) |
+| `favorites` | member_id, media_id, created_at. Powers both public photo/clip **likes** (aggregated into `MediaOut.like_count` and used to rank the gallery feed) and each member's saved Favorites list (including others' public uploads) |
 | `tracks` | id, festival_id, title, key, bpm, beats jsonb, downbeats jsonb, beat_strengths jsonb (0..1 per beat) |
 | `festival_events` | id, festival_id, title, stage (nullable), start_at, end_at, created_at. Organizer schedule slots used by Festival Wrapped |
 | `renders` | id, festival_id, member_id (nullable for recap), kind (`story`\|`hype`\|`recap`\|`collage`), status, progress, output_key, params jsonb, error |
@@ -211,11 +211,11 @@ Auth: member token in `Authorization: Bearer <token>`. Admin endpoints need a lo
 | `GET /me/festivals` · `POST /me/festivals/switch` `{festival_id?\|code?}` · `PUT /me/face-vault` | List joined festivals / switch or join another festival without signing out / sync client-encrypted face vault |
 | `GET /festivals/{code}` | Public festival info |
 | `POST /media` (multipart, multiple files, `is_private`, optional `taken_at`) | Upload → enqueue ingest |
-| `GET /media?phase=&cursor=` | Gallery feed (public + own private) |
+| `GET /media?phase=&cursor=` | Gallery feed (public + own private), sorted by `like_count` descending then capture/upload time descending; includes `like_count` on each `MediaOut` |
 | `GET /media/{id}` | Detail, including faces (bbox) + tags |
 | `PATCH /media/{id}` | Toggle private (owner only) |
 | `DELETE /media/{id}` | Delete (owner only) |
-| `POST /media/{id}/favorite` · `DELETE /media/{id}/favorite` · `GET /me/favorites` | Save / unsave favorite festival photos & clips (any visible item) / list saved favorites |
+| `POST /media/{id}/favorite` · `DELETE /media/{id}/favorite` · `GET /me/favorites` | Like / unlike a visible festival photo or clip (increments/decrements public `like_count` and saves/unsaves to Favorites) / list saved favorites |
 | `GET /media/{id}/{thumb\|large\|video\|original}` | Stream a file (Range support) after a visibility check |
 | `GET /me` | Validate the token and re-sync the auth cookie |
 | `POST /search/face` (1–5 selfies + `consent=true`, optional `return_profile=true`) | Ranked matches across all pose frames (max similarity per photo). Excludes others' private items and `search_blocked` faces. **Never persisted server-side**; when `return_profile=true`, returns the vectors to the phone for on-device `localStorage` |
@@ -261,14 +261,14 @@ Design rules:
 1. **Join**: enter the 6-character code in React Bits `CodeSlots` (no submit button; auto-redirects on valid code, red error slots + warning below on invalid code) or open via QR `/f/{code}` → pick a nickname → tear the React Bits `TearTicket` pass showing the festival logo and chosen nickname on the stub (works identically via drag or click/tap; waits 1s after tear before entering).
 2. **Gallery**:
    - Rounded frosted header (`rounded-b-[32px]`, centered `max-w-lg`) with `WarpText` festival title and full-width spring-animated **All / Before / During / After** phase tabs.
-   - React Bits spring-animated `Masonry` grid (`Masonry.tsx` / `Masonry.css`, original colors and original `w`/`h` aspect ratios, blur-to-focus scroll reveal, hover zoom + captions and drag-to-reorder on desktop; 2 columns on phone, `columnWidth=240` auto columns in `max-w-5xl` on desktop) with infinite scroll, video/private badges, processing placeholders, and favorite toggle.
+   - React Bits spring-animated `Masonry` grid (`Masonry.tsx` / `Masonry.css`, original colors and original `w`/`h` aspect ratios, blur-to-focus scroll reveal, hover zoom + captions and drag-to-reorder on desktop; 2 columns on phone, `columnWidth=240` auto columns in `max-w-5xl` on desktop) with infinite scroll, video/private badges, processing placeholders, and a live like heart + count pill (ordered by most-liked first, re-sorting optimistically on like/unlike).
 3. **Upload** (floating + button):
    - Two clean entrypoints: **in-app fullscreen live camera (`CameraModal.tsx`, `getUserMedia` + `MediaRecorder`)** with Photo/Video mode pill, front/back flip, 15s circular recording progress ring, and multi-shot capture queue (avoids the OS Camera/Camcorder/Files chooser) + **Photo library** multi-select (uses a fallback when `crypto.randomUUID()` is unavailable so LAN HTTP phone testing works too).
    - Client-side resize to 2048px (`browser-image-compression`) to save festival 4G. Keep EXIF, or read `taken_at` client-side and send it along.
    - Reject videos over 15s client-side.
    - Per-file progress and a private toggle.
 4. **Viewer**:
-   - Full-screen with swipe between items (plus `←`/`→`/`Esc` keyboard shortcuts and desktop prev/next arrows), "I'm in this", favorite heart, download, and owner private/delete controls.
+   - Full-screen with swipe between items (plus `←`/`→`/`Esc` keyboard shortcuts and desktop prev/next arrows), "I'm in this", like heart with live count, download, and owner private/delete controls.
 5. **Find me**:
    - **Allow face search** ON/OFF toggle (`POST /search/face/discoverable`), also available on **Me**.
    - Consent sheet → **Revolut-style fullscreen live front-camera verification (`getUserMedia`)** with real-time SCRFD landmark pose tracking via `POST /search/face/probe` (no photo upload picker). Automatically guides and verifies **Center → Left → Opposite side** with live oval ring color/progress, framing prompts (`Move closer`, `Center your face`, `Turn slightly left`, `Turn to the other side`), haptic feedback, and a green verified checkmark. Shows a clear HTTPS/permission prompt if the live camera is unavailable instead of silently opening an image uploader.

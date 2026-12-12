@@ -77,7 +77,19 @@ export default function Me() {
     if (tab === "favorites" && !favorited) {
       setItems((prev) => (prev ? prev.filter((m) => m.id !== id) : prev));
     } else {
-      setItems((prev) => (prev ? prev.map((m) => (m.id === id ? { ...m, is_favorited: favorited } : m)) : prev));
+      setItems((prev) =>
+        prev
+          ? prev.map((m) =>
+              m.id === id
+                ? {
+                    ...m,
+                    is_favorited: favorited,
+                    like_count: Math.max(0, (m.like_count ?? 0) + (favorited ? 1 : -1)),
+                  }
+                : m,
+            )
+          : prev,
+      );
     }
   }
 

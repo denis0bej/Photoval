@@ -37,6 +37,17 @@ function useIsDesktop(): boolean {
   return desktop;
 }
 
+function sortByLikes(list: MediaOut[]): MediaOut[] {
+  return [...list].sort((a, b) => {
+    const diff = (b.like_count ?? 0) - (a.like_count ?? 0);
+    if (diff !== 0) return diff;
+    const ta = a.taken_at ? Date.parse(a.taken_at) : 0;
+    const tb = b.taken_at ? Date.parse(b.taken_at) : 0;
+    if (tb !== ta) return tb - ta;
+    return a.id.localeCompare(b.id);
+  });
+}
+
 export default function Gallery() {
   const nav = useNavigate();
   const { session } = useSession();
@@ -90,13 +101,29 @@ export default function Gallery() {
     if (favBusyRef.current.has(m.id)) return;
     const next = !m.is_favorited;
     favBusyRef.current.add(m.id);
-    setItems((prev) => prev.map((item) => (item.id === m.id ? { ...item, is_favorited: next } : item)));
+    setItems((prev) =>
+      sortByLikes(
+        prev.map((item) =>
+          item.id === m.id
+            ? { ...item, is_favorited: next, like_count: Math.max(0, (item.like_count ?? 0) + (next ? 1 : -1)) }
+            : item,
+        ),
+      ),
+    );
     navigator.vibrate?.(20);
     try {
       if (next) await api.favorite(m.id);
       else await api.unfavorite(m.id);
     } catch {
-      setItems((prev) => prev.map((item) => (item.id === m.id ? { ...item, is_favorited: !next } : item)));
+      setItems((prev) =>
+        sortByLikes(
+          prev.map((item) =>
+            item.id === m.id
+              ? { ...item, is_favorited: !next, like_count: Math.max(0, (item.like_count ?? 0) + (next ? -1 : 1)) }
+              : item,
+          ),
+        ),
+      );
     } finally {
       favBusyRef.current.delete(m.id);
     }
@@ -215,6 +242,7 @@ export default function Gallery() {
             renderOverlay={(item) => {
               const m = item.media;
               const favorited = Boolean(m.is_favorited);
+              const likeCount = m.like_count ?? 0;
               return (
                 <>
                   {m.kind === "video" && (
@@ -232,12 +260,15 @@ export default function Gallery() {
                       type="button"
                       data-masonry-no-drag=""
                       onClick={(e) => void toggleFavorite(e, m)}
-                      aria-label={favorited ? "Remove from favorites" : "Save to favorites"}
-                      className={`absolute bottom-2 right-2 z-10 flex size-8 items-center justify-center rounded-full backdrop-blur-md transition active:scale-90 ${
+                      aria-label={favorited ? "Unlike photo" : "Like photo"}
+                      className={`absolute bottom-2 right-2 z-10 flex h-8 items-center justify-center rounded-full backdrop-blur-md transition active:scale-90 ${
+                        likeCount > 0 ? "gap-1 px-2.5" : "w-8"
+                      } ${
                         favorited ? "bg-rose-500/90 text-white shadow-md" : "bg-black/45 text-white/85"
                       }`}
                     >
-                      <IconHeart width={16} height={16} filled={favorited} />
+                      <IconHeart width={15} height={15} filled={favorited} />
+                      {likeCount > 0 && <span className="text-xs font-bold tabular-nums">{likeCount}</span>}
                     </button>
                   )}
                 </>

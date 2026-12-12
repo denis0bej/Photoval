@@ -17,11 +17,13 @@ export function MediaTile({
   onFavoriteChange?: (id: string, favorited: boolean) => void;
 }) {
   const [favorited, setFavorited] = useState(Boolean(m.is_favorited));
+  const [likeCount, setLikeCount] = useState(m.like_count ?? 0);
   const [favBusy, setFavBusy] = useState(false);
 
   useEffect(() => {
     setFavorited(Boolean(m.is_favorited));
-  }, [m.is_favorited]);
+    setLikeCount(m.like_count ?? 0);
+  }, [m.is_favorited, m.like_count]);
 
   async function toggleFavorite(e: MouseEvent<HTMLButtonElement>) {
     e.preventDefault();
@@ -29,6 +31,7 @@ export function MediaTile({
     if (favBusy) return;
     const next = !favorited;
     setFavorited(next);
+    setLikeCount((c) => Math.max(0, c + (next ? 1 : -1)));
     setFavBusy(true);
     navigator.vibrate?.(20);
     try {
@@ -37,6 +40,7 @@ export function MediaTile({
       onFavoriteChange?.(m.id, next);
     } catch {
       setFavorited(!next);
+      setLikeCount((c) => Math.max(0, c + (next ? -1 : 1)));
     } finally {
       setFavBusy(false);
     }
@@ -75,12 +79,15 @@ export function MediaTile({
           <button
             type="button"
             onClick={toggleFavorite}
-            aria-label={favorited ? "Remove from favorites" : "Save to favorites"}
-            className={`absolute bottom-2 right-2 flex size-8 items-center justify-center rounded-full backdrop-blur-md transition active:scale-90 ${
+            aria-label={favorited ? "Unlike photo" : "Like photo"}
+            className={`absolute bottom-2 right-2 flex h-8 items-center justify-center rounded-full backdrop-blur-md transition active:scale-90 ${
+              likeCount > 0 ? "gap-1 px-2.5" : "w-8"
+            } ${
               favorited ? "bg-rose-500/90 text-white shadow-md" : "bg-black/45 text-white/85"
             }`}
           >
-            <IconHeart width={16} height={16} filled={favorited} />
+            <IconHeart width={15} height={15} filled={favorited} />
+            {likeCount > 0 && <span className="text-xs font-bold tabular-nums">{likeCount}</span>}
           </button>
         )
       )}

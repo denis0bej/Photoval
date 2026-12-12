@@ -99,6 +99,7 @@ class MediaOut(BaseModel):
     is_private: bool
     is_mine: bool
     is_favorited: bool = False
+    like_count: int = 0
     uploader: MemberOut
     taken_at: datetime | None
     w: int | None
