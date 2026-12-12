@@ -1,4 +1,5 @@
 import io
+import uuid
 
 import qrcode
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -78,6 +79,18 @@ def me(
     if token:
         set_token_cookie(response, request, token)
     return schemas.JoinOut(token=token, member=member_out(member), festival=festival_out(f))
+
+
+@router.get("/festivals/{code}/assets/{asset_id}")
+def festival_asset(code: str, asset_id: uuid.UUID, request: Request, db: Session = Depends(get_db)):
+    """Organizer stickers/frames are festival branding (public, like the logo)."""
+    from app.models import FestivalAsset
+
+    f = get_festival_by_code(db, code)
+    a = db.get(FestivalAsset, asset_id)
+    if not a or a.festival_id != f.id:
+        raise HTTPException(404, "Not found")
+    return stream_object(request, a.key, cache="public, max-age=86400")
 
 
 @router.get("/festivals/{code}/logo")

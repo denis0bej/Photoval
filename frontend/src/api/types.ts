@@ -118,6 +118,12 @@ export interface RenderIn {
   media_ids?: string[] | null; // the user's ordered selection from the preview
 }
 
+export interface FestivalAssetOut {
+  id: string;
+  kind: "sticker" | "frame";
+  url: string;
+}
+
 export interface RenderCandidatesOut {
   count: number;
   photos_of_me: number;

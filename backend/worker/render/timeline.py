@@ -61,6 +61,7 @@ class Segment:
 class Timeline:
     audio_start: float
     segments: list[Segment]
+    sweeps: list[float] = field(default_factory=list)  # light-sweep start times (decor.py), on downbeats
 
     @property
     def duration(self) -> float:
@@ -248,6 +249,22 @@ def _choose_holds(
     return holds
 
 
+def _sweeps(g: "_Grid", segs: list[Segment], every: int, first: int) -> list[float]:
+    """Light sweeps every `every` beats on downbeats, only over photos/clips (cards have their own look)."""
+    if not segs:
+        return []
+    end = segs[-1].t1
+    out = []
+    for i in range(first, len(g.t), every):
+        t = g.t[i]
+        if t >= end - 1.0:
+            break
+        seg = next((s for s in segs if s.t0 - 1e-3 <= t < s.t1), None)
+        if seg is not None and seg.kind != "title":
+            out.append(t)
+    return out
+
+
 def _ensure_drop(segs: list[Segment], g: "_Grid", drop: int | None) -> None:
     """The drop must hit a real cut. If it fell on a title card (or the photo a card hands over to, which has
     no cut), give the full-strength zoom-through to the first cut at or after the drop."""
@@ -332,7 +349,7 @@ def build_story(
     add("title", 4, text="Photoval", sub=title, style="burst")
     finish_titles(segs)
     _ensure_drop(segs, g, drop)
-    return Timeline(audio_start, segs)
+    return Timeline(audio_start, segs, _sweeps(g, segs, every=16, first=8))
 
 
 def build_hype(
@@ -406,4 +423,4 @@ def build_hype(
         )
     finish_titles(segs)
     _ensure_drop(segs, g, drop)
-    return Timeline(audio_start, segs)
+    return Timeline(audio_start, segs, _sweeps(g, segs, every=8, first=4))

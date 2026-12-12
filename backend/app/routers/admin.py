@@ -12,7 +12,7 @@ from app import schemas, storage
 from app.access import render_out
 from app.auth import require_admin
 from app.db import get_db
-from app.models import Face, Festival, Media, Member, Render, Track
+from app.models import Face, Festival, FestivalAsset, Media, Member, Render, Track
 from app.queue import enqueue_render, enqueue_track
 from app.routers.festivals import festival_out
 from app.streaming import stream_object
@@ -102,6 +102,73 @@ def upload_festival_logo(
     f.cover_key = _store_logo(f.id, logo)
     db.commit()
     return festival_out(f)
+
+
+def asset_out(a: FestivalAsset, code: str) -> schemas.FestivalAssetOut:
+    return schemas.FestivalAssetOut(id=a.id, kind=a.kind, url=f"/api/festivals/{code}/assets/{a.id}")
+
+
+def _normalize_asset(data: bytes, kind: str) -> bytes:
+    """Stickers: RGBA PNG, longest side <= 600 px. Frames: RGBA PNG at 1080x1920 with a transparent centre."""
+    import io
+
+    from PIL import Image, UnidentifiedImageError
+
+    try:
+        img = Image.open(io.BytesIO(data)).convert("RGBA")
+    except (UnidentifiedImageError, OSError) as e:
+        raise HTTPException(422, "Upload a PNG or WebP image") from e
+    if kind == "frame":
+        img = img.resize((1080, 1920), Image.Resampling.LANCZOS)
+        if img.getpixel((540, 960))[3] > 32:
+            raise HTTPException(422, "A frame needs a transparent centre (it's drawn over the photos)")
+    else:
+        img.thumbnail((600, 600), Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    img.save(out, "PNG", optimize=True)
+    return out.getvalue()
+
+
+@router.get("/festivals/{festival_id}/assets", response_model=list[schemas.FestivalAssetOut])
+def list_assets(festival_id: uuid.UUID, db: Session = Depends(get_db)):
+    f = _festival(db, festival_id)
+    rows = db.scalars(
+        select(FestivalAsset).where(FestivalAsset.festival_id == f.id).order_by(FestivalAsset.created_at)
+    )
+    return [asset_out(a, f.code) for a in rows]
+
+
+@router.post("/festivals/{festival_id}/assets", response_model=schemas.FestivalAssetOut)
+def upload_asset(
+    festival_id: uuid.UUID,
+    file: UploadFile = File(...),
+    kind: str = Form("sticker"),
+    db: Session = Depends(get_db),
+):
+    """Organizer sticker (transparent PNG) or full-frame border (transparent centre) for the videos.
+    Only one frame per festival: a new one replaces the old."""
+    if kind not in ("sticker", "frame"):
+        raise HTTPException(422, "kind must be 'sticker' or 'frame'")
+    f = _festival(db, festival_id)
+    png = _normalize_asset(file.file.read(20 * 1024 * 1024), kind)
+    if kind == "frame":
+        for old in db.scalars(
+            select(FestivalAsset).where(FestivalAsset.festival_id == f.id, FestivalAsset.kind == "frame")
+        ):
+            db.delete(old)
+    a = FestivalAsset(festival_id=f.id, kind=kind, key=f"{f.id}/assets/{uuid.uuid4()}.png")
+    storage.put_bytes(a.key, png, "image/png")
+    db.add(a)
+    db.commit()
+    return asset_out(a, f.code)
+
+
+@router.delete("/festivals/{festival_id}/assets/{asset_id}", status_code=204)
+def delete_asset(festival_id: uuid.UUID, asset_id: uuid.UUID, db: Session = Depends(get_db)):
+    a = db.get(FestivalAsset, asset_id)
+    if a and a.festival_id == festival_id:
+        db.delete(a)
+        db.commit()
 
 
 @router.get("/festivals", response_model=list[schemas.FestivalOut])

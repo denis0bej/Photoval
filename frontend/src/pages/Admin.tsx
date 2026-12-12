@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, getAdminKey, setAdminKey } from "../api/client";
-import type { Festival, StatsOut } from "../api/types";
+import type { Festival, FestivalAssetOut, StatsOut } from "../api/types";
 import { Button, ErrorNote, Spinner } from "../components/Ui";
 import WarpText from "../components/WarpText";
 import { usePoll } from "../hooks/usePoll";
@@ -135,6 +135,82 @@ function RecapPlayer({ renderId }: { renderId: string }) {
     };
   }, [renderId]);
   return url ? <video src={url} controls playsInline className="aspect-[9/16] w-full rounded-2xl bg-black" /> : <Spinner />;
+}
+
+/** Organizer stickers + border for the videos (mixed into the built-in festival set). */
+function VideoDecor({ festivalId }: { festivalId: string }) {
+  const [assets, setAssets] = useState<FestivalAssetOut[]>([]);
+  const [busy, setBusy] = useState<"sticker" | "frame" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => {
+    api.admin.assets(festivalId).then(setAssets).catch((e) => setError(e.message));
+  }, [festivalId]);
+  useEffect(load, [load]);
+
+  async function upload(e: React.ChangeEvent<HTMLInputElement>, kind: "sticker" | "frame") {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    setBusy(kind);
+    setError(null);
+    try {
+      for (const file of files) await api.admin.uploadAsset(festivalId, file, kind);
+      load();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const stickers = assets.filter((a) => a.kind === "sticker");
+  const frame = assets.find((a) => a.kind === "frame");
+  return (
+    <div className="rounded-3xl border border-line bg-ink-2 p-4">
+      <h3 className="mb-1 font-bold">Video stickers &amp; border</h3>
+      <p className="mb-3 text-xs text-muted">
+        Every video already gets festival stickers and a border in your logo&apos;s colours. Add your own transparent PNG
+        stickers (mixed in), or a full-screen frame PNG with a transparent middle (replaces the built-in border).
+      </p>
+      {stickers.length > 0 && (
+        <div className="mb-3 grid grid-cols-4 gap-2">
+          {stickers.map((a) => (
+            <div key={a.id} className="relative aspect-square rounded-xl bg-ink-3 p-2">
+              <img src={a.url} alt="" className="size-full object-contain" />
+              <button
+                onClick={() => api.admin.deleteAsset(festivalId, a.id).then(load)}
+                className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-full bg-black/70 text-xs"
+                aria-label="Remove sticker"
+              >
+                ✕
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      {frame && (
+        <div className="mb-3 flex items-center gap-3 text-sm">
+          <img src={frame.url} alt="" className="h-24 rounded-lg bg-ink-3" />
+          <span className="flex-1 text-muted">Custom border in use</span>
+          <button onClick={() => api.admin.deleteAsset(festivalId, frame.id).then(load)} className="text-red-300">
+            Remove
+          </button>
+        </div>
+      )}
+      <div className="grid grid-cols-2 gap-2">
+        <label className="flex h-12 cursor-pointer items-center justify-center rounded-xl border border-dashed border-line text-sm font-semibold">
+          {busy === "sticker" ? <Spinner /> : "+ Stickers (PNG)"}
+          <input type="file" accept="image/png,image/webp" multiple className="hidden" onChange={(e) => upload(e, "sticker")} />
+        </label>
+        <label className="flex h-12 cursor-pointer items-center justify-center rounded-xl border border-dashed border-line text-sm font-semibold">
+          {busy === "frame" ? <Spinner /> : frame ? "Replace border" : "+ Border (PNG)"}
+          <input type="file" accept="image/png,image/webp" className="hidden" onChange={(e) => upload(e, "frame")} />
+        </label>
+      </div>
+      <div className="mt-2">
+        <ErrorNote error={error} />
+      </div>
+    </div>
+  );
 }
 
 function FestivalPanel({ f, onUpdated }: { f: Festival; onUpdated: (updated: Festival) => void }) {
@@ -274,6 +350,8 @@ function FestivalPanel({ f, onUpdated }: { f: Festival; onUpdated: (updated: Fes
           <input type="file" accept="audio/*" className="hidden" onChange={onTrack} />
         </label>
       </div>
+
+      <VideoDecor festivalId={f.id} />
 
       <div className="rounded-3xl border border-line bg-ink-2 p-4">
         <h3 className="mb-3 font-bold">Festival recap</h3>

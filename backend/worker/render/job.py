@@ -5,6 +5,7 @@ import random
 import tempfile
 import time
 import uuid
+import zlib
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,9 +17,9 @@ from app import storage
 from app.access import personal_media
 from app.config import get_settings
 from app.db import SessionLocal
-from app.models import Appearance, Face, Festival, Media, Render, Track
+from app.models import Appearance, Face, Festival, FestivalAsset, Media, Render, Track
 from worker.ingest.images import open_image, to_bgr
-from worker.render import compose
+from worker.render import compose, decor
 from worker.render.collage import make_collage
 from worker.render.select import Candidate, mmr_select, select_per_phase
 from worker.render.timeline import Timeline, build_hype, build_story
@@ -82,15 +83,51 @@ def load_candidates(
     ]
 
 
-def _load_assets(items: list[Candidate], tmp: Path) -> tuple[dict, dict]:
+def _load_assets(
+    items: list[Candidate], tmp: Path, theme: "decor.Theme | None" = None, seed: str = ""
+) -> tuple[dict, dict]:
+    """Stills (with one festival sticker baked into each photo, and a lower third on every 3rd) and clips."""
     stills, videos = {}, {}
+    deck = decor.sticker_deck(theme, seed) if theme else []
+    n_photo = 0
     for c in items:
         if c.kind == "video":
             videos[c.id] = storage.download(c.key, tmp / f"{c.id}.mp4")
-        else:
-            img = open_image(storage.get_bytes(c.key))
-            stills[c.id] = compose.load_still(to_bgr(img, max_side=2700), c.face_boxes)
+            continue
+        bgr = to_bgr(open_image(storage.get_bytes(c.key)), max_side=2700)
+        still, focus = compose.load_still(bgr, c.face_boxes)
+        if theme is not None and deck:
+            photo, faces = compose.still_geometry(bgr, c.face_boxes)
+            still = decor.decorate_still(
+                still,
+                photo,
+                faces,
+                theme,
+                deck[n_photo % len(deck)],  # a different sticker on each photo
+                c.taken_at,
+                seed=zlib.crc32(f"{seed}:{c.id}".encode()),
+                with_lower_third=n_photo % 3 == 1,
+            )
+        n_photo += 1
+        stills[c.id] = (still, focus)
     return stills, videos
+
+
+def load_festival_theme(db, f: Festival) -> "decor.Theme":
+    """The festival's look: palette from its logo + the organizer's uploaded stickers/frame."""
+    logo = None
+    if f.cover_key:
+        try:
+            logo = storage.get_bytes(f.cover_key)
+        except Exception:  # noqa: BLE001 - a missing logo must not break the video
+            log.warning("festival logo %s missing", f.cover_key)
+    assets = []
+    for a in db.scalars(select(FestivalAsset).where(FestivalAsset.festival_id == f.id)):
+        try:
+            assets.append((a.kind, storage.get_bytes(a.key)))
+        except Exception:  # noqa: BLE001
+            log.warning("festival asset %s missing", a.key)
+    return decor.load_theme(f, assets, logo)
 
 
 def _progress_writer(render_id: uuid.UUID, lo: float, hi: float):
@@ -214,11 +251,20 @@ def _run(db, r: Render, tmp: Path) -> tuple[str, str]:
         params["track_title"] = plan.track.title
         r.params = params
         db.commit()
-    stills, videos = _load_assets(plan.items, tmp)
+    theme = load_festival_theme(db, f)
+    stills, videos = _load_assets(plan.items, tmp, theme, seed=str(r.id))
     report(1.0)
     track_path = storage.download(plan.track.key, tmp / ("track" + Path(plan.track.key).suffix))
     out = tmp / "out.mp4"
-    compose.render(plan.timeline, stills, videos, track_path, out, _progress_writer(r.id, 0.15, 0.97))
+    compose.render(
+        plan.timeline,
+        stills,
+        videos,
+        track_path,
+        out,
+        _progress_writer(r.id, 0.15, 0.97),
+        finish=decor.Decor(theme, plan.timeline.sweeps).finish,  # festival border + light sweeps
+    )
     key = f"{f.id}/renders/{r.id}.mp4"
     storage.put_path(key, out, "video/mp4")
     return key, "video/mp4"
