@@ -1,0 +1,42 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=(REPO_ROOT / ".env", ".env"), extra="ignore")
+
+    database_url: str = "postgresql+psycopg://photoval:photoval@localhost:5432/photoval"
+    redis_url: str = "redis://localhost:6379/0"
+
+    s3_endpoint: str = "http://localhost:8333"
+    s3_access_key: str = "photoval"
+    s3_secret_key: str = "photoval-secret"
+    s3_bucket: str = "photoval"
+
+    admin_key: str = "change-me"
+
+    device: str = "cuda"  # cuda | cpu
+    models_dir: Path = REPO_ROOT / "models"
+
+    # tunables (AGENTS.md §6)
+    face_match_threshold: float = 0.40
+    face_min_det_score: float = 0.6
+    dedupe_threshold: float = 0.92
+    max_video_seconds: float = 15.0
+    max_upload_mb: int = 120
+
+    # cookie that mirrors the bearer token so <img>/<video> requests are authenticated
+    token_cookie: str = "pv_token"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    s = Settings()
+    if not s.models_dir.is_absolute():
+        s.models_dir = (REPO_ROOT / "backend" / s.models_dir).resolve()
+    s.models_dir.mkdir(parents=True, exist_ok=True)
+    return s

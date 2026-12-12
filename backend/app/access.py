@@ -1,0 +1,86 @@
+"""Visibility rules + ORM → schema conversion. Privacy rule (AGENTS.md §10): private media is only
+ever visible to its uploader."""
+
+import uuid
+
+from fastapi import HTTPException, status
+from sqlalchemy import ColumnElement, and_, or_
+from sqlalchemy.orm import Session
+
+from app import schemas
+from app.models import Face, Media, Member, Render
+
+
+def visible_media(member: Member) -> ColumnElement[bool]:
+    return and_(
+        Media.festival_id == member.festival_id,
+        or_(Media.is_private.is_(False), Media.uploader_id == member.id),
+    )
+
+
+def get_visible_media(db: Session, media_id: uuid.UUID, member: Member) -> Media:
+    m = db.get(Media, media_id)
+    if not m or m.festival_id != member.festival_id or (m.is_private and m.uploader_id != member.id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+    return m
+
+
+def get_own_media(db: Session, media_id: uuid.UUID, member: Member) -> Media:
+    m = get_visible_media(db, media_id, member)
+    if m.uploader_id != member.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the uploader can do that")
+    return m
+
+
+def member_out(m: Member) -> schemas.MemberOut:
+    return schemas.MemberOut(id=m.id, nickname=m.nickname)
+
+
+def media_out(m: Media, me: Member) -> schemas.MediaOut:
+    base = f"/api/media/{m.id}"
+    ready = m.status == "ready"
+    return schemas.MediaOut(
+        id=m.id,
+        kind=m.kind,  # type: ignore[arg-type]
+        status=m.status,
+        phase=m.phase,  # type: ignore[arg-type]
+        is_private=m.is_private,
+        is_mine=m.uploader_id == me.id,
+        uploader=member_out(m.uploader),
+        taken_at=m.taken_at,
+        w=m.w,
+        h=m.h,
+        duration=m.duration,
+        score=m.score,
+        thumb_url=f"{base}/thumb" if ready and m.thumb_key else None,
+        large_url=f"{base}/large" if ready and m.large_key else None,
+        video_url=f"{base}/video" if ready and m.kind == "video" and m.proxy_key else None,
+    )
+
+
+def face_out(f: Face) -> schemas.FaceOut:
+    return schemas.FaceOut(
+        id=f.id,
+        bbox=f.bbox,
+        frame_ts=f.frame_ts,
+        tagged_member=member_out(f.tagged_member) if f.tagged_member else None,
+    )
+
+
+def media_detail(m: Media, me: Member) -> schemas.MediaDetail:
+    return schemas.MediaDetail(
+        **media_out(m, me).model_dump(),
+        faces=[face_out(f) for f in sorted(m.faces, key=lambda f: f.bbox[0])],
+    )
+
+
+def render_out(r: Render) -> schemas.RenderOut:
+    return schemas.RenderOut(
+        id=r.id,
+        kind=r.kind,  # type: ignore[arg-type]
+        status=r.status,
+        progress=r.progress,
+        url=f"/api/renders/{r.id}/file" if r.status == "done" and r.output_key else None,
+        error=r.error,
+        created_at=r.created_at,
+    )

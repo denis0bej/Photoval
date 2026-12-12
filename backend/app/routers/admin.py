@@ -1,0 +1,136 @@
+import secrets
+import uuid
+from pathlib import PurePath
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app import schemas, storage
+from app.access import render_out
+from app.auth import require_admin
+from app.db import get_db
+from app.models import Face, Festival, Media, Member, Render, Track
+from app.queue import enqueue_render, enqueue_track
+from app.routers.festivals import festival_out
+from app.streaming import stream_object
+
+router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(require_admin)])
+
+CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O/1/I
+AUDIO_EXT = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"}
+
+
+def _festival(db: Session, festival_id: uuid.UUID) -> Festival:
+    f = db.get(Festival, festival_id)
+    if not f:
+        raise HTTPException(404, "Festival not found")
+    return f
+
+
+def track_out(t: Track) -> schemas.TrackOut:
+    return schemas.TrackOut(id=t.id, title=t.title, status=t.status, bpm=t.bpm, duration=t.duration)
+
+
+@router.post("/festivals", response_model=schemas.FestivalOut)
+def create_festival(body: schemas.FestivalCreate, db: Session = Depends(get_db)):
+    if body.end_at <= body.start_at:
+        raise HTTPException(422, "end_at must be after start_at")
+    code = (body.code or "".join(secrets.choice(CODE_ALPHABET) for _ in range(6))).upper().strip()
+    if db.scalar(select(Festival.id).where(Festival.code == code)):
+        raise HTTPException(409, "Code already taken")
+    f = Festival(
+        name=body.name, code=code, start_at=body.start_at, end_at=body.end_at, timezone=body.timezone
+    )
+    db.add(f)
+    db.commit()
+    return festival_out(f)
+
+
+@router.get("/festivals", response_model=list[schemas.FestivalOut])
+def list_festivals(db: Session = Depends(get_db)):
+    return [festival_out(f) for f in db.scalars(select(Festival).order_by(Festival.created_at.desc()))]
+
+
+@router.post("/festivals/{festival_id}/tracks", response_model=schemas.TrackOut)
+def upload_track(
+    festival_id: uuid.UUID,
+    file: UploadFile = File(...),
+    title: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    f = _festival(db, festival_id)
+    ext = PurePath(file.filename or "").suffix.lower()
+    if ext not in AUDIO_EXT:
+        raise HTTPException(422, f"Unsupported audio type {ext!r}")
+    track_id = uuid.uuid4()
+    key = f"{f.id}/tracks/{track_id}{ext}"
+    storage.put_file(key, file.file, file.content_type or "audio/mpeg")
+    t = Track(id=track_id, festival_id=f.id, title=title or PurePath(file.filename or "track").stem, key=key)
+    db.add(t)
+    db.commit()
+    enqueue_track(str(t.id))
+    return track_out(t)
+
+
+@router.delete("/festivals/{festival_id}/tracks/{track_id}", status_code=204)
+def delete_track(festival_id: uuid.UUID, track_id: uuid.UUID, db: Session = Depends(get_db)):
+    t = db.get(Track, track_id)
+    if t and t.festival_id == festival_id:
+        db.delete(t)
+        db.commit()
+
+
+@router.post("/festivals/{festival_id}/recap", response_model=schemas.RenderOut)
+def trigger_recap(festival_id: uuid.UUID, db: Session = Depends(get_db)):
+    f = _festival(db, festival_id)
+    if not db.scalar(select(Track.id).where(Track.festival_id == f.id, Track.status == "ready").limit(1)):
+        raise HTTPException(409, "Upload a music track first")
+    r = Render(festival_id=f.id, member_id=None, kind="recap")
+    db.add(r)
+    db.commit()
+    enqueue_render(str(r.id))
+    return render_out(r)
+
+
+@router.get("/renders/{render_id}/file")
+def recap_file(render_id: uuid.UUID, request: Request, db: Session = Depends(get_db)):
+    r = db.get(Render, render_id)
+    if not r or not r.output_key:
+        raise HTTPException(404, "Not ready")
+    return stream_object(request, r.output_key)
+
+
+@router.get("/festivals/{festival_id}/stats", response_model=schemas.StatsOut)
+def stats(festival_id: uuid.UUID, db: Session = Depends(get_db)):
+    f = _festival(db, festival_id)
+
+    def count(stmt) -> int:
+        return db.scalar(stmt) or 0
+
+    by_phase = dict(
+        db.execute(
+            select(Media.phase, func.count(Media.id))
+            .where(Media.festival_id == f.id, Media.status == "ready")
+            .group_by(Media.phase)
+        ).all()
+    )
+    return schemas.StatsOut(
+        members=count(select(func.count(Member.id)).where(Member.festival_id == f.id)),
+        media=count(select(func.count(Media.id)).where(Media.festival_id == f.id)),
+        media_ready=count(
+            select(func.count(Media.id)).where(Media.festival_id == f.id, Media.status == "ready")
+        ),
+        faces=count(select(func.count(Face.id)).join(Media).where(Media.festival_id == f.id)),
+        by_phase={str(k): v for k, v in by_phase.items() if k},
+        tracks=[track_out(t) for t in db.scalars(select(Track).where(Track.festival_id == f.id))],
+        recaps=[
+            render_out(r)
+            for r in db.scalars(
+                select(Render)
+                .where(Render.festival_id == f.id, Render.kind == "recap")
+                .order_by(Render.created_at.desc())
+                .limit(5)
+            )
+        ],
+    )

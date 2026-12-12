@@ -1,0 +1,155 @@
+"""DB schema. Mirrors AGENTS.md §5 — keep them in sync."""
+
+import uuid
+from datetime import datetime
+
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    func,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db import Base
+
+CLIP_DIM = 768
+FACE_DIM = 512
+
+
+def _uuid() -> Mapped[uuid.UUID]:
+    return mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+
+
+def _created() -> Mapped[datetime]:
+    return mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Festival(Base):
+    __tablename__ = "festivals"
+    id: Mapped[uuid.UUID] = _uuid()
+    name: Mapped[str] = mapped_column(String(120))
+    code: Mapped[str] = mapped_column(String(16), unique=True, index=True)
+    start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    timezone: Mapped[str] = mapped_column(String(64), default="Europe/Bucharest")
+    cover_key: Mapped[str | None] = mapped_column(String(255))
+    created_at: Mapped[datetime] = _created()
+
+
+class Member(Base):
+    __tablename__ = "members"
+    id: Mapped[uuid.UUID] = _uuid()
+    festival_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("festivals.id", ondelete="CASCADE"), index=True)
+    nickname: Mapped[str] = mapped_column(String(40))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    created_at: Mapped[datetime] = _created()
+
+
+class Media(Base):
+    __tablename__ = "media"
+    id: Mapped[uuid.UUID] = _uuid()
+    festival_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("festivals.id", ondelete="CASCADE"), index=True)
+    uploader_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("members.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(8))  # photo | video
+    key: Mapped[str] = mapped_column(String(255))  # original in object storage
+    content_type: Mapped[str] = mapped_column(String(64), default="application/octet-stream")
+    thumb_key: Mapped[str | None] = mapped_column(String(255))  # 400px webp
+    large_key: Mapped[str | None] = mapped_column(String(255))  # 1080px webp (photos) / poster (videos)
+    proxy_key: Mapped[str | None] = mapped_column(String(255))  # 720p mp4 (videos)
+    w: Mapped[int | None] = mapped_column(Integer)
+    h: Mapped[int | None] = mapped_column(Integer)
+    duration: Mapped[float | None] = mapped_column(Float)
+    taken_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    taken_at_source: Mapped[str | None] = mapped_column(String(8))  # exif | upload
+    client_taken_at: Mapped[str | None] = mapped_column(String(32))  # naive EXIF string read client-side
+    phase: Mapped[str | None] = mapped_column(String(8), index=True)  # pre | during | post
+    is_private: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(12), default="pending", index=True)
+    error: Mapped[str | None] = mapped_column(Text)
+    scores: Mapped[dict | None] = mapped_column(JSONB)
+    score: Mapped[float | None] = mapped_column(Float)
+    clip_emb: Mapped[list[float] | None] = mapped_column(Vector(CLIP_DIM))
+    best_segment: Mapped[dict | None] = mapped_column(JSONB)  # {"start": s, "end": s}
+    created_at: Mapped[datetime] = _created()
+
+    faces: Mapped[list["Face"]] = relationship(back_populates="media", cascade="all, delete-orphan")
+    uploader: Mapped[Member] = relationship()
+
+
+class Face(Base):
+    __tablename__ = "faces"
+    id: Mapped[uuid.UUID] = _uuid()
+    media_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("media.id", ondelete="CASCADE"), index=True)
+    frame_ts: Mapped[float | None] = mapped_column(Float)  # videos only
+    bbox: Mapped[list[float]] = mapped_column(JSONB)  # normalized [x1, y1, x2, y2] in 0..1
+    det_score: Mapped[float] = mapped_column(Float)
+    emb: Mapped[list[float]] = mapped_column(Vector(FACE_DIM))
+    search_blocked: Mapped[bool] = mapped_column(Boolean, default=False)
+    tagged_member_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("members.id", ondelete="SET NULL"), index=True
+    )
+
+    media: Mapped[Media] = relationship(back_populates="faces")
+    tagged_member: Mapped[Member | None] = relationship()
+
+    __table_args__ = (
+        Index(
+            "ix_faces_emb_hnsw",
+            "emb",
+            postgresql_using="hnsw",
+            postgresql_ops={"emb": "vector_cosine_ops"},
+        ),
+    )
+
+
+class Appearance(Base):
+    """'Photos of me' — plain links, never biometrics."""
+
+    __tablename__ = "appearances"
+    member_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("members.id", ondelete="CASCADE"), primary_key=True
+    )
+    media_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("media.id", ondelete="CASCADE"), primary_key=True)
+    source: Mapped[str] = mapped_column(String(8))  # search | tag
+    created_at: Mapped[datetime] = _created()
+
+
+class Track(Base):
+    __tablename__ = "tracks"
+    id: Mapped[uuid.UUID] = _uuid()
+    festival_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("festivals.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(120))
+    key: Mapped[str] = mapped_column(String(255))
+    duration: Mapped[float | None] = mapped_column(Float)
+    bpm: Mapped[float | None] = mapped_column(Float)
+    beats: Mapped[list[float] | None] = mapped_column(JSONB)
+    downbeats: Mapped[list[float] | None] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(String(12), default="pending")
+    created_at: Mapped[datetime] = _created()
+
+
+class Render(Base):
+    __tablename__ = "renders"
+    id: Mapped[uuid.UUID] = _uuid()
+    festival_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("festivals.id", ondelete="CASCADE"), index=True)
+    member_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("members.id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(8))  # story | hype | recap | collage
+    status: Mapped[str] = mapped_column(String(12), default="pending")
+    progress: Mapped[float] = mapped_column(Float, default=0.0)
+    output_key: Mapped[str | None] = mapped_column(String(255))
+    params: Mapped[dict | None] = mapped_column(JSONB)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _created()
+
+
+__all__ = ["Festival", "Member", "Media", "Face", "Appearance", "Track", "Render"]

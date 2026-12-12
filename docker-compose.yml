@@ -1,0 +1,46 @@
+# Infra only. API + GPU worker run natively (see AGENTS.md §3 "hybrid").
+name: photoval
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: photoval
+      POSTGRES_PASSWORD: photoval
+      POSTGRES_DB: photoval
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U photoval"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  # S3-compatible object storage (MinIO images are no longer published; SeaweedFS is Apache-2.0).
+  # Swap for AWS S3 / Cloudflare R2 by changing S3_* in .env. The API creates the bucket on startup.
+  seaweedfs:
+    image: chrislusf/seaweedfs:latest
+    command: server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json -master.volumeSizeLimitMB=1024
+    ports: ["8333:8333"]
+    volumes:
+      - seaweeddata:/data
+      - ./infra/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+
+  # single entrypoint for phones: / -> frontend, /api -> FastAPI (both on the host)
+  caddy:
+    image: caddy:2-alpine
+    ports: ["8080:8080"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    extra_hosts: ["host.docker.internal:host-gateway"]
+
+volumes:
+  pgdata:
+  seaweeddata:
