@@ -51,7 +51,7 @@ Photoval is a mobile-first installable web app (PWA) made for festival crowds. E
 | **Instant Join & Accounts** | Scan a festival QR code with the built-in camera scanner or enter a 6-character code, pick a username and password, tear your ticket pass, sync across devices, and switch between festivals without signing out. |
 | **Shared Gallery, Likes & Verified Photographers** | Browse the Masonry gallery sorted by public likes and recency, organized by Before, During, and After EXIF timestamps. Save favorites, spot Official Photographer verified badges on trusted festival shots, and keep shooting with bad signal thanks to an IndexedDB offline upload queue that auto-syncs on reconnect. |
 | **Find Me (Live Face Search)** | Complete a quick 3-angle live front-camera scan to surface every photo and video you appear in, refresh in one tap as new shots arrive, or download all your matched originals in one ZIP archive. |
-| **Dual-Engine AI Video Studio** | Let computer vision rank the best shots or curate your own sequence, pick a festival track (or Auto) with a 10-second preview, remove or reorder clips live, and render 9:16 beat-synced videos using either the classic Python + FFmpeg NVENC engine (Story, Hype, Recap, 3x3 Collage with festival frames, stickers, light sweeps, and title cards) or optional Remotion WebGL2 templates (`Cinema Recap` and `Kinetic Hype`), tracked live with an animated `LatticeLoader` status indicator. |
+| **Dual-Engine AI Video Studio** | Let computer vision rank the best shots or curate your own sequence, pick a festival track (or Auto) with a 10-second preview, remove or reorder clips live, and render 9:16 beat-synced videos using either the classic Python + FFmpeg NVENC engine (Story, Hype, Recap, 3x3 Collage with festival frames, stickers, light sweeps, and title cards) or optional Remotion WebGL2 templates (`Cinema Recap` and `Kinetic Hype`). |
 | **Festival Wrapped** | Get a personal end-of-festival summary with your festival persona, top squad co-appearances, best shot, stats, and highlights mapped to the stage schedule. |
 | **Organizer Studio** | Dedicated organizer accounts configure festival branding, upload custom stickers, frames, and licensed tracks, set stage schedules, grant Official Photographer badges, display live QR codes, and render the official festival recap. |
 
@@ -72,7 +72,7 @@ Photoval is a mobile-first installable web app (PWA) made for festival crowds. E
 
 | Layer | Technology & Responsibility |
 |---|---|
-| **Frontend PWA** | React 19, TypeScript, Vite, Tailwind CSS, Workbox PWA caching, IndexedDB offline upload queue, client-side AES-GCM vault, and live `LatticeLoader` render status. |
+| **Frontend PWA** | React 19, TypeScript, Vite, Tailwind CSS, Workbox PWA caching, IndexedDB offline upload queue, client-side AES-GCM vault. |
 | **API Server** | Stateless FastAPI (Python 3.12) across 63 endpoints handling salted `scrypt` authentication, multi-device sessions, visibility checks, ZIP exports, and HTTP Range media streaming. |
 | **Database & Vector Search** | PostgreSQL 16 + `pgvector` across 14 tables storing 768-d CLIP embeddings and 512-d face embeddings indexed with HNSW cosine similarity for fast festival-wide face search. |
 | **Async GPU Worker** | Redis + Dramatiq background jobs running InsightFace `buffalo_l` ONNX (SCRFD + ArcFace), OpenCLIP ViT-L-14 + LAION aesthetic quality scoring, near-duplicate removal, and `librosa` beat/downbeat/drop detection. |
