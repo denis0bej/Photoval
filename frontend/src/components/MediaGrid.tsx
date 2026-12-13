@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import type { MediaOut } from "../api/types";
 import { IconCheck, IconHeart, IconLock, IconPlay, IconVerified } from "./Icons";
+import { triggerLikeSpark } from "./LikeSparkOverlay";
 import { Spinner } from "./Ui";
 
 export function MediaTile({
@@ -30,6 +31,7 @@ export function MediaTile({
     e.stopPropagation();
     if (favBusy) return;
     const next = !favorited;
+    if (next) triggerLikeSpark(e);
     setFavorited(next);
     setLikeCount((c) => Math.max(0, c + (next ? 1 : -1)));
     setFavBusy(true);

@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import type { Festival, FestivalAssetOut, FestivalEventOut, Member, Organizer, PublicUrlOut, StatsOut } from "../api/types";
 import { IconVerified } from "../components/Icons";
+import { ShinyText } from "../components/ShinyText";
 import { Button, ErrorNote, Spinner } from "../components/Ui";
 import WarpText from "../components/WarpText";
 import { usePoll } from "../hooks/usePoll";
@@ -423,7 +424,11 @@ function FestivalPhotographers({ festivalId }: { festivalId: string }) {
             return (
               <div key={m.id} className="flex items-center justify-between gap-2 py-2.5 text-sm">
                 <div className="flex min-w-0 items-center gap-2">
-                  <span className="truncate font-semibold">{m.nickname}</span>
+                  {isOfficial ? (
+                    <ShinyText text={m.nickname} className="truncate font-semibold" />
+                  ) : (
+                    <span className="truncate font-semibold">{m.nickname}</span>
+                  )}
                   {isOfficial && <IconVerified width={16} height={16} className="shrink-0" />}
                 </div>
                 <button
@@ -434,7 +439,13 @@ function FestivalPhotographers({ festivalId }: { festivalId: string }) {
                     isOfficial ? "bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40" : "bg-ink-3 text-white/80"
                   }`}
                 >
-                  {busyId === m.id ? "Saving…" : isOfficial ? "Official ✓" : "Make official"}
+                  {busyId === m.id ? (
+                    "Saving…"
+                  ) : isOfficial ? (
+                    <ShinyText text="Official ✓" />
+                  ) : (
+                    "Make official"
+                  )}
                 </button>
               </div>
             );

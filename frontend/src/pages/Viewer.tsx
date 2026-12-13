@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import type { MediaDetail } from "../api/types";
 import { IconBack, IconDownload, IconHeart, IconLock, IconTrash, IconVerified } from "../components/Icons";
+import { triggerLikeSpark } from "../components/LikeSparkOverlay";
+import { ShinyText } from "../components/ShinyText";
 import { Button, ErrorNote, Spinner } from "../components/Ui";
 import { galleryOrder } from "./galleryOrder";
 
@@ -61,9 +63,10 @@ export default function Viewer() {
     setSaved(true);
   }
 
-  async function toggleFavorite() {
+  async function toggleFavorite(e: MouseEvent<HTMLButtonElement>) {
     if (!m) return;
     const next = !m.is_favorited;
+    if (next) triggerLikeSpark(e);
     setM({
       ...m,
       is_favorited: next,
@@ -105,11 +108,15 @@ export default function Viewer() {
           {m && (
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 truncate text-sm font-semibold">
-                <span className="truncate">{m.uploader.nickname}</span>
+                {m.uploader.is_official ? (
+                  <ShinyText text={m.uploader.nickname} className="truncate" />
+                ) : (
+                  <span className="truncate">{m.uploader.nickname}</span>
+                )}
                 {m.uploader.is_official && (
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold text-sky-300">
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold ring-1 ring-sky-400/30">
                     <IconVerified width={13} height={13} />
-                    Official
+                    <ShinyText text="Official" />
                   </span>
                 )}
               </div>

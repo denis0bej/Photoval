@@ -2,9 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, faceProfileKey, loadFaceProfile } from "../api/client";
 import type { MediaOut, MyFestivalOut } from "../api/types";
-import { IconCheck, IconDownload, IconGrid, IconQr, IconSparkle, IconX } from "../components/Icons";
+import { IconCheck, IconDownload, IconGrid, IconQr, IconSparkle, IconVerified, IconX } from "../components/Icons";
 import { MediaGrid } from "../components/MediaGrid";
 import { QrScannerModal } from "../components/QrScannerModal";
+import { ShinyText } from "../components/ShinyText";
 import { Button, Empty, ErrorNote, Spinner } from "../components/Ui";
 import { useSession } from "../hooks/useSession";
 import { setGalleryOrder } from "./galleryOrder";
@@ -148,7 +149,21 @@ export default function Me() {
             {session?.member.nickname.slice(0, 1).toUpperCase()}
           </span>
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-2xl font-black">{session?.member.nickname}</h1>
+            <div className="flex items-center gap-1.5">
+              <h1 className="truncate text-2xl font-black">
+                {session?.member.is_official ? (
+                  <ShinyText text={session.member.nickname} className="truncate" />
+                ) : (
+                  session?.member.nickname
+                )}
+              </h1>
+              {session?.member.is_official && (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold ring-1 ring-sky-400/30">
+                  <IconVerified width={14} height={14} />
+                  <ShinyText text="Official" />
+                </span>
+              )}
+            </div>
             <div className="truncate text-sm text-muted">
               {session?.festival.name} · {session?.festival.code}
             </div>

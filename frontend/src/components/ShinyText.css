@@ -1,0 +1,49 @@
+.shiny-text {
+  --st-color: #cbd5e1;
+  --st-shine: #737d8c;
+  --st-speed: 3s;
+
+  display: inline-block;
+  max-width: 100%;
+  background-image: linear-gradient(
+    115deg,
+    var(--st-color) 0%,
+    var(--st-color) 35%,
+    var(--st-shine) 50%,
+    var(--st-color) 65%,
+    var(--st-color) 100%
+  );
+  background-size: 200% 100%;
+  background-repeat: repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  text-shadow: none;
+  animation: shiny-text-sweep var(--st-speed) linear infinite;
+}
+
+.shiny-text--disabled {
+  animation: none;
+  background-image: none;
+  color: var(--st-color);
+  -webkit-text-fill-color: var(--st-color);
+}
+
+@keyframes shiny-text-sweep {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: 0% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shiny-text {
+    animation: none;
+    background-image: none;
+    color: var(--st-color);
+    -webkit-text-fill-color: var(--st-color);
+  }
+}

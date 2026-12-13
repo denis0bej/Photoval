@@ -1,6 +1,7 @@
 import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import Aurora from "./components/Aurora";
 import { BottomNav } from "./components/BottomNav";
+import { LikeSparkOverlay } from "./components/LikeSparkOverlay";
 import { Spinner } from "./components/Ui";
 import { useOfflineSync } from "./hooks/useOfflineSync";
 import { useSession } from "./hooks/useSession";
@@ -40,6 +41,7 @@ function WithNav() {
 export default function App() {
   return (
     <div className="relative min-h-dvh isolate">
+      <LikeSparkOverlay />
       <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden" aria-hidden="true">
         <div className="relative h-[600px] w-full">
           <Aurora

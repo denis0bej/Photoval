@@ -4,7 +4,9 @@ import { LayoutGroup, motion } from "motion/react";
 import { api } from "../api/client";
 import type { MediaOut, Phase } from "../api/types";
 import { IconHeart, IconLock, IconPlay, IconVerified } from "../components/Icons";
+import { triggerLikeSpark } from "../components/LikeSparkOverlay";
 import Masonry, { type MasonryItem } from "../components/Masonry";
+import { ShinyText } from "../components/ShinyText";
 import WarpText from "../components/WarpText";
 import { Empty, ErrorNote, Spinner } from "../components/Ui";
 import { usePoll } from "../hooks/usePoll";
@@ -100,6 +102,7 @@ export default function Gallery() {
     e.stopPropagation();
     if (favBusyRef.current.has(m.id)) return;
     const next = !m.is_favorited;
+    if (next) triggerLikeSpark(e);
     favBusyRef.current.add(m.id);
     setItems((prev) =>
       sortByLikes(
@@ -140,6 +143,7 @@ export default function Gallery() {
         description: m.taken_at
           ? new Date(m.taken_at).toLocaleString([], { dateStyle: "short", timeStyle: "short" })
           : undefined,
+        hasLeftBadge: Boolean(m.uploader.is_official),
         media: m,
       })),
     [items],
@@ -239,6 +243,13 @@ export default function Gallery() {
                 <Spinner /> {item.media.status === "failed" ? "Failed" : "Processing…"}
               </div>
             )}
+            renderTitle={(item) =>
+              item.media.uploader.is_official ? (
+                <ShinyText text={item.media.uploader.nickname} />
+              ) : (
+                item.media.uploader.nickname
+              )
+            }
             renderOverlay={(item) => {
               const m = item.media;
               const favorited = Boolean(m.is_favorited);

@@ -24,6 +24,7 @@ export interface MasonryItem {
   description?: string;
   alt?: string;
   url?: string;
+  hasLeftBadge?: boolean;
 }
 
 export type MasonryAnimateFrom = "bottom" | "top" | "left" | "right" | "center" | "random" | "none";
@@ -52,6 +53,7 @@ export interface MasonryProps<T extends MasonryItem> {
   onReorder?: (items: T[]) => void;
   renderOverlay?: (item: T) => ReactNode;
   renderPlaceholder?: (item: T) => ReactNode;
+  renderTitle?: (item: T) => ReactNode;
   className?: string;
   style?: CSSProperties;
 }
@@ -243,6 +245,7 @@ export default function Masonry<T extends MasonryItem>({
   onReorder,
   renderOverlay,
   renderPlaceholder,
+  renderTitle,
   className = "",
   style,
 }: MasonryProps<T>) {
@@ -1017,8 +1020,12 @@ export default function Masonry<T extends MasonryItem>({
               )}
             </span>
             {captionMode !== "none" && (item.title || item.description) && (
-              <span className={CAPTION} data-mode={captionMode}>
-                {item.title && <span className={TITLE}>{item.title}</span>}
+              <span
+                className={CAPTION}
+                data-mode={captionMode}
+                data-left-badge={item.hasLeftBadge ? "" : undefined}
+              >
+                {item.title && <span className={TITLE}>{renderTitle ? renderTitle(item) : item.title}</span>}
                 {item.description && <span className={TEXT}>{item.description}</span>}
               </span>
             )}
